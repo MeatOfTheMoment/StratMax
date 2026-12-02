@@ -1,0 +1,126 @@
+# Nuke zones, version 2026-11-19 (Nuke as played in build 10955, Nov 2026). Decision D-010.
+#
+# How a position becomes a zone:
+#   1. polygons below (x/y outline in Hammer units + a z range, because Nuke has two levels) are checked first;
+#   2. otherwise the game's own place name for that spot (last_place_name) is used through the `places` table.
+#
+# The places are the 29 place names the game reported on the test demo (0.01 % of samples had none).
+# Polygons to split large places (for example "Outside") are not drawn yet: they need the owner's callouts and a
+# radar view (Phase 9). Add them here; no code change is needed. A new file with a newer date replaces this one
+# for matches played after that date (map reworks).
+
+map: de_nuke
+valid_from: 2023-09-27
+
+# area: the larger area each zone belongs to, used by team habits (CT stacks, where a team sets up). DRAFT by StratMax
+# (2026-11-19, D-065) from where each place lies (x/y and height on the stored demos and the zones picture), for the
+# owner to check: A = upper site and the rooms around it (Heaven, Hell, Rafters, Hut, Squeaky, Crane, Catwalk), B =
+# lower site and its rooms (Decon, Vents, Tunnels, Observation), ramp (Ramp, Trophy, Control), outside, t_side, ct_side. Drawn spots below inherit the area of the place they refine.
+places:
+  TSpawn:      {zone: t_spawn,     name: T Spawn, area: t_side}
+  Outside:     {zone: outside,     name: Outside, area: outside}
+  CTSpawn:     {zone: ct_spawn,    name: CT Spawn, area: ct_side}
+  Lobby:       {zone: lobby,       name: Lobby, area: t_side}
+  BombsiteA:   {zone: a_site,      name: A Site, site: A, area: A}
+  Ramp:        {zone: ramp,        name: Ramp, area: ramp}
+  BombsiteB:   {zone: b_site,      name: B Site, site: B, area: B}
+  Tunnels:     {zone: tunnels,     name: Tunnels, area: B}
+  Rafters:     {zone: rafters,     name: Rafters, area: A}
+  Heaven:      {zone: heaven,      name: Heaven, area: A}
+  Vending:     {zone: vending,     name: Vending, area: t_side}
+  Squeaky:     {zone: squeaky,     name: Squeaky, area: A}
+  Garage:      {zone: garage,      name: Garage, area: outside}
+  Catwalk:     {zone: catwalk,     name: Catwalk, area: A}
+  Hell:        {zone: hell,        name: Hell, area: A}
+  Trophy:      {zone: trophy,      name: Trophy, area: ramp}
+  Admin:       {zone: admin,       name: Admin, area: ct_side}
+  Hut:         {zone: hut,         name: Hut, area: A}
+  Control:     {zone: control,     name: Control Room, area: ramp}
+  Secret:      {zone: secret,      name: Secret, area: outside}
+  Vents:       {zone: vents,       name: Vents, area: B}
+  Mini:        {zone: mini,        name: Mini, area: outside}
+  Roof:        {zone: t_roof,      name: T Roof, area: outside}
+  HutRoof:     {zone: hut_roof,    name: Hut Roof, area: outside}
+  Decon:       {zone: decon,       name: Decon, area: B}
+  Crane:       {zone: crane,       name: Crane, area: A}
+  Observation: {zone: observation, name: Observation, area: B}
+  Silo:        {zone: silo,        name: Silo, area: outside}
+  LockerRoom:  {zone: locker_room, name: Locker Room, area: ct_side}
+
+# Finer areas, checked before the place names (first match wins). Each one only refines spots where the game's
+# place name is in `within`, at the given height range, inside the outline (Hammer units x/y, read off the radar
+# with a 250-unit grid on the owner's demo positions; heights -480 to -150 = ground level plus standing on containers). Picture: docs/maps/de_nuke-zones.png
+# (`uv run stratmax zones picture de_nuke`). Draft 2026-11-19 using common callouts; the owner marked Zywoo, Blue,
+# Elige, Top Mini, Garage, Secret, Heaven and T Roof on the picture (docs/maps/edited_de_nuke-zones.png), converted here.
+# Owner's spots come first so they win over the larger Outside areas.
+polygons:
+  - zone: zywoo
+    name: Zywoo
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[1503, -277], [1643, -277], [1643, -459], [1503, -459]]
+  - zone: blue
+    name: Blue
+    within: [Outside]
+    z: [-480, -150]          # beside and on top of the blue container
+    polygon: [[1251, -1383], [1391, -1383], [1391, -1607], [1251, -1607]]
+  - zone: elige
+    name: Elige
+    within: [Garage]
+    z: [-480, -300]
+    polygon: [[1853, -2139], [2133, -2139], [2133, -2349], [1853, -2349]]
+  - zone: top_mini
+    name: Top Mini
+    within: [Silo, Mini, Outside]  # on the roof of the Mini structure the game says "Silo"
+    z: [-300, 0]
+    polygon: [[481, -1537], [873, -1537], [873, -1789], [481, -1789]]
+  - zone: garage
+    name: Garage
+    within: [Garage, Outside]      # includes standing on the boxes in Garage
+    z: [-480, -150]
+    polygon: [[1307, -1712], [2126, -1712], [2126, -2104], [1307, -2104]]
+  - zone: secret
+    name: Secret
+    within: [Secret, Outside]
+    z: [-600, -150]
+    polygon: [[1083, -2363], [1601, -2363], [1601, -2503], [1083, -2503]]
+  - zone: outside_red
+    name: Outside Red
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[300, -2000], [950, -2000], [950, -2550], [300, -2550]]
+  - zone: outside_main
+    name: Outside Main
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[300, -1450], [1300, -1450], [1300, -2550], [950, -2550], [950, -2000], [300, -2000]]
+  - zone: outside_silo
+    name: Outside Silo
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[-300, -1350], [300, -1350], [300, -2000], [-300, -2000]]
+  - zone: outside_south
+    name: Outside South
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[-800, -1700], [-300, -1700], [-300, -2000], [300, -2000], [300, -2550], [-250, -2550]]
+  - zone: outside_t_side
+    name: Outside T Side
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[-1150, -600], [-300, -600], [-300, -1700], [-800, -1700], [-1150, -1150]]
+  - zone: outside_a_side
+    name: Outside A Side
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[1000, -650], [1300, -650], [1300, -1450], [1000, -1450]]
+  - zone: outside_ct_red
+    name: Outside CT Red
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[1300, -650], [2050, -650], [2050, -1700], [1300, -1700]]
+  - zone: outside_ct_path
+    name: Outside CT Path
+    within: [Outside]
+    z: [-480, -150]
+    polygon: [[950, -300], [2150, -300], [2150, -650], [950, -650]]

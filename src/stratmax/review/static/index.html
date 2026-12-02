@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StratMax replay</title>
+<link rel="icon" href="/static/stratmax.png">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/review.css">
+<link rel="stylesheet" href="/static/coach.css">
+<link rel="stylesheet" href="/static/replay.css">
+<meta name="stratmax-token" content="__TOKEN__">
+</head>
+<body class="replay">
+<header>
+  <strong>StratMax</strong>
+  <select id="match" aria-label="Match"></select>
+  <span id="matchinfo" class="muted"></span>
+  <div id="levelbox" class="floorbtns" role="group" aria-label="Floor shown on the map" hidden>
+    <button data-level="upper" class="on" title="Show the upper floor (U)">Upper floor</button>
+    <button data-level="lower" title="Show the lower floor (L)">Lower floor</button>
+  </div>
+  <button id="helpbtn" title="How the replay works and its keyboard keys (?)">?</button>
+</header>
+<div id="scorebar" aria-live="polite">
+  <div class="team left"><span id="nameA" class="tname"></span><span id="scoreA" class="tscore"></span></div>
+  <div class="clockbox"><div id="bigclock">-</div><div id="roundhead" class="muted">Pick a match and a round.</div></div>
+  <div class="team right"><span id="scoreB" class="tscore"></span><span id="nameB" class="tname"></span></div>
+</div>
+<main class="rp">
+  <aside class="cards" id="cardsA" aria-label="Players of the left team"></aside>
+  <section id="stage">
+    <div id="toolbar" role="toolbar" aria-label="Replay tools">
+      <button data-panel="events" title="Kill feed and bomb, in order">Events</button>
+      <button data-panel="mistakes" title="Flagged moments of this round">Flagged <span id="nflag" class="badge2"></span></button>
+      <button data-panel="draw" title="Draw on the map (arrows, lines, zones, labels)">Draw <span id="ndraw" class="badge2"></span></button>
+      <button data-panel="playlist" title="Playlists of rounds and moments">Playlist</button>
+      <button data-panel="clip" title="Export part of the round as a GIF">Clip</button>
+      <button data-panel="playbook" title="Make a play from this round">Playbook</button>
+    </div>
+    <div id="view">
+      <canvas id="map" width="1024" height="1024"></canvas>
+      <div id="feed" aria-label="Kill feed"></div>
+    </div>
+  </section>
+  <aside class="cards" id="cardsB" aria-label="Players of the right team"></aside>
+  <aside id="panel" hidden>
+    <div class="phead"><b id="ptitle"></b><button id="pclose" title="Close (Esc)">&#10005;</button></div>
+    <div class="pbody">
+      <div data-p="events"><ol id="events"></ol></div>
+      <div data-p="mistakes"><ol id="mistakes"></ol></div>
+      <div data-p="draw">
+        <div id="drawbar" aria-label="Drawing tools">
+          <div class="tools" role="group">
+            <button data-tool="arrow" title="Arrow: click points, double-click (or Enter) to finish">Arrow</button>
+            <button data-tool="line" title="Line: click points, double-click (or Enter) to finish">Line</button>
+            <button data-tool="zone" title="Zone: click corners, double-click (or Enter) to close">Zone</button>
+            <button data-tool="text" title="Text: click where it goes">Text</button>
+          </div>
+          <div class="swatches" role="group" aria-label="Colour"></div>
+          <label class="muted">Shown <select id="dwhen">
+            <option value="round">the whole round</option>
+            <option value="5">from now for 5 s</option>
+            <option value="10" selected>from now for 10 s</option>
+            <option value="20">from now for 20 s</option>
+          </select></label>
+          <input id="dtitle" placeholder="title (optional)" maxlength="120">
+          <div class="plbtns">
+            <button id="dundo" title="Remove the last shape (Ctrl+Z)">Undo</button>
+            <button id="dsave" class="primary">Save drawing</button>
+            <button id="dcancel">Cancel</button>
+          </div>
+          <span id="dinfo" class="muted"></span>
+        </div>
+        <h2>Drawings on this round</h2>
+        <ol id="drawings"></ol>
+      </div>
+      <div data-p="playlist">
+        <div id="plbox">
+          <select id="plsel" aria-label="Playlist"><option value="">none</option></select>
+          <div class="plbtns">
+            <button id="plplay" title="Play the playlist item after item">Play all</button>
+            <button id="plprev" title="Previous item">&#9664;</button>
+            <button id="plnext" title="Next item">&#9654;</button>
+          </div>
+          <ol id="plitems"></ol>
+          <div class="plbtns">
+            <button id="pladdround" title="Add this whole round to the playlist">+ round</button>
+            <button id="pladdmoment" title="Add 5 s before to 10 s after the current moment">+ moment</button>
+          </div>
+          <div class="plbtns">
+            <button id="plnew">New</button>
+            <button id="pldelete" title="Delete this playlist">Delete</button>
+          </div>
+          <p id="plinfo" class="muted small"></p>
+        </div>
+      </div>
+      <div data-p="clip">
+        <div id="clipbox">
+          <div class="pair">
+            <label>From s <input id="cfrom" type="number" step="0.5"></label>
+            <label>To s <input id="cto" type="number" step="0.5"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="cdraw" checked> with drawings</label>
+          <label class="muted">Size <select id="csize"><option>512</option><option selected>640</option><option>800</option></select></label>
+          <button id="cnow" title="5 s before to 10 s after the current moment">Around now</button>
+          <button id="cexport" class="primary">Export GIF</button>
+          <p id="cinfo" class="muted small">At most 60 s. Saved in data\exports\clips; the shown floor is used.</p>
+        </div>
+      </div>
+      <div data-p="playbook">
+        <div id="pbbox">
+          <label>Whose play <select id="pbteam"></select></label>
+          <label>Name <input id="pbname" maxlength="80" placeholder="e.g. B split"></label>
+          <label>Positions at (s after freeze end) <input id="pbtimes" value="10, 20, 30"></label>
+          <button id="pbmake" class="primary">Make a play from this round</button>
+          <label>Or add this round as an example of <select id="pbplay"></select></label>
+          <button id="pbexample">Add as example</button>
+          <p id="pbinfo" class="muted small">Takes the team's positions at those times, its smokes and molotovs, and the
+            planted site. Edit it on the <a href="/playbook" target="_blank">Playbook</a> page.</p>
+        </div>
+      </div>
+    </div>
+  </aside>
+</main>
+<footer id="bottom">
+  <div id="rounds" class="rstrip" role="list" aria-label="Rounds"></div>
+  <div id="controls">
+    <button id="play" title="Play / pause (space)">Play</button>
+    <div id="scrub">
+      <div id="marks"></div>
+      <input id="slider" type="range" min="0" max="0" value="0" step="1" aria-label="Time in round">
+    </div>
+    <span id="clock">-</span>
+    <select id="speed" aria-label="Speed">
+      <option value="0.5">0.5x</option><option value="1" selected>1x</option>
+      <option value="2">2x</option><option value="4">4x</option>
+    </select>
+  </div>
+</footer>
+<div id="help" hidden role="dialog" aria-modal="true" aria-labelledby="helptitle">
+  <div class="hbox">
+    <h2 id="helptitle">How the replay works</h2>
+    <ol>
+      <li><b>Pick a match</b> at the top and a round in the strip at the bottom (the colour is the side that won it).</li>
+      <li><b>Play or drag the timeline.</b> Ticks on it: kills (in the killer's side colour), the bomb plant and defuse,
+        flagged moments (red) and your drawings (yellow bars). Hover a tick to see what it is, click to jump there.</li>
+      <li><b>Player cards</b> on both sides show kills / deaths / assists in the match so far, health, armor, kit,
+        money and what each player carries (the item in hand is lit). Click a card to pick that player out on the map.</li>
+      <li><b>The toolbar above the map</b> opens one panel at a time: events, flagged moments, drawing, playlists,
+        GIF clips and the playbook.</li>
+    </ol>
+    <h2>On the map</h2>
+    <p class="muted">Cones: where players look. Grey circles: smokes; orange: fires. Dotted lines: grenades in flight, in
+      the thrower's side colour, with a letter (F flash, S smoke, H HE, M molotov). White ring: flashed (dashed = by a
+      teammate). Red ring and C4: the bomb carrier. Crosses: where players died.</p>
+    <h2>Keys</h2>
+    <table class="t"><tr><td>Space</td><td>play / pause</td></tr><tr><td>&larr; &rarr;</td><td>2 s back / forward</td></tr>
+      <tr><td>U, L</td><td>upper / lower floor (Nuke, Vertigo, Train)</td></tr><tr><td>Esc</td><td>close the panel or stop drawing</td></tr>
+      <tr><td>Mouse wheel, right-drag</td><td>zoom in and out, move the map; 0 fits it again</td></tr>
+      <tr><td>Enter, Ctrl+Z</td><td>finish a shape, undo the last one (while drawing)</td></tr><tr><td>?</td><td>this help</td></tr></table>
+    <label class="check"><input type="checkbox" id="helpseen"> Don't show this again</label>
+    <button id="helpok" class="primary">Got it</button>
+  </div>
+</div>
+<script src="/static/review.js"></script>
+<script src="/static/coach.js"></script>
+<script src="/static/replay.js"></script>
+<script src="/static/alive.js"></script>
+<script src="/static/shell.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# Buy-type classification for each team in each round. "simple" is the Phase 1 version; "full" (below) is the
+# Phase 5 one: full eco, semi-eco, force, half-buy, full buy, bonus rounds.
+#
+# Based on the team's total equipment value at freeze end (the finished buy, including weapons kept from
+# the previous round). The thresholds are the same as awpy's documented ones, so both can be compared.
+
+simple:
+  # Round 1 and the first round after the halftime side switch are pistol rounds.
+  # Overtime half switches are not pistol rounds (players start with overtime money).
+  pistol_rounds: first_of_each_regulation_half
+  # Team equipment value thresholds in dollars (lower bound inclusive).
+  eco_below: 5000        # eco:   value < 5,000 (saving)
+  full_from: 20000       # force: 5,000 to 19,999; full: 20,000 or more
+
+# Full classification (Phase 5a, D-085). Used everywhere from Phase 5 on; the simple one above stays for
+# reproducing older results (column buy_type_simple).
+#
+# Money amounts are per player (the team average), so a team playing with four players is judged fairly.
+#   equipment = what the team holds once the buy is done: equipment carried into the round plus everything
+#               bought this round (whoever paid), so dropped weapons count for the team either way.
+#   spent     = money spent this round (counted for the player who paid, including weapons dropped to others).
+#   left      = money kept after buying.
+# Checked in this order; the first that fits wins:
+#   pistol    first round of each regulation half
+#   bonus     the round right after a won pistol round, for the team that won it
+#   full_buy  equipment >= full_buy_from
+#   full_eco  spent < full_eco_spent_below (bought nothing or almost nothing)
+#   force     left <= force_left_max (spent nearly everything, without reaching a full buy)
+#   semi_eco  equipment < semi_eco_below (pistols, armor, a little utility; money kept)
+#   half_buy  everything else (a real buy, but money kept for the next round)
+full:
+  bonus_rounds_after_pistol_win: 1   # how many rounds after a won pistol round count as bonus rounds
+  full_buy_from: 4000                # equipment per player
+  full_eco_spent_below: 400          # money spent per player
+  force_left_max: 1000               # money left per player after buying
+  semi_eco_below: 2000               # equipment per player
+  # Mixed buys ("some bought, some saved"): marked when at least one player bought and at least one saved.
+  player_bought_from: 3000           # a player bought: equipment (carried + bought) at least this
+  player_saved_spent_below: 400      # a player saved: spent less than this ...
+  player_saved_left_from: 2000       # ... while keeping at least this much money, and holding less equipment
+                                     #     than player_bought_from (a player keeping last round's rifle did not save)

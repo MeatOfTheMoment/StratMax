@@ -1,0 +1,68 @@
+# Items by game version (decision D-009): price, the game's item definition index and the inventory slot.
+# Names are the short names StratMax uses everywhere (the same as awpy's).
+# StratMax picks the newest entry whose valid_from is on or before the match date.
+#
+# verified:
+#   observed   = the price was seen as the money actually spent in the test demos (build 10955, Nov 2026),
+#                checked with `uv run python scripts/derive_prices.py`
+#   unverified = believed price, not yet seen in a demo
+# The definition indexes were seen in the demos' item_pickup events and inventories (they never change for an item).
+# Add a new entry (do not edit old ones) when Valve changes prices.
+
+price_tables:
+  - id: cs2-2026-11
+    valid_from: 2023-09-27
+    items:
+      # Gear
+      vest:          {price: 650,  defindex: 50, slot: gear,      verified: observed}
+      vesthelm:      {price: 1000, defindex: 51, slot: gear,      verified: observed}
+      helmet:        {price: 350,               slot: gear,      verified: observed}  # upgrade when the vest is owned
+      defuser:       {price: 400,  defindex: 55, slot: gear,      verified: observed}
+      taser:         {price: 200,  defindex: 31, slot: gear,      verified: unverified}
+      # Pistols
+      glock:         {price: 200,  defindex: 4,  slot: secondary, verified: unverified}  # default T pistol
+      hkp2000:       {price: 200,  defindex: 32, slot: secondary, verified: unverified}  # default CT pistol
+      usp_silencer:  {price: 200,  defindex: 61, slot: secondary, verified: unverified}  # default CT pistol
+      p250:          {price: 300,  defindex: 36, slot: secondary, verified: observed}
+      elite:         {price: 300,  defindex: 2,  slot: secondary, verified: observed}
+      fiveseven:     {price: 500,  defindex: 3,  slot: secondary, verified: observed}
+      tec9:          {price: 500,  defindex: 30, slot: secondary, verified: observed}
+      cz75a:         {price: 500,  defindex: 63, slot: secondary, verified: observed}
+      deagle:        {price: 700,  defindex: 1,  slot: secondary, verified: observed}
+      revolver:      {price: 600,  defindex: 64, slot: secondary, verified: unverified}
+      # SMGs
+      mac10:         {price: 1050, defindex: 17, slot: primary,   verified: observed}
+      mp9:           {price: 1250, defindex: 34, slot: primary,   verified: observed}
+      mp7:           {price: 1400, defindex: 33, slot: primary,   verified: observed}
+      mp5sd:         {price: 1400, defindex: 23, slot: primary,   verified: unverified}
+      ump45:         {price: 1200, defindex: 24, slot: primary,   verified: unverified}
+      p90:           {price: 2350, defindex: 19, slot: primary,   verified: unverified}
+      bizon:         {price: 1400, defindex: 26, slot: primary,   verified: unverified}
+      # Rifles
+      galilar:       {price: 1800, defindex: 13, slot: primary,   verified: observed}
+      famas:         {price: 1950, defindex: 10, slot: primary,   verified: observed}
+      ak47:          {price: 2700, defindex: 7,  slot: primary,   verified: observed}
+      m4a1:          {price: 2900, defindex: 16, slot: primary,   verified: observed}  # M4A4
+      m4a1_silencer: {price: 2900, defindex: 60, slot: primary,   verified: observed}
+      sg556:         {price: 3000, defindex: 39, slot: primary,   verified: unverified}
+      aug:           {price: 3300, defindex: 8,  slot: primary,   verified: observed}
+      ssg08:         {price: 1700, defindex: 40, slot: primary,   verified: observed}
+      awp:           {price: 4750, defindex: 9,  slot: primary,   verified: observed}
+      g3sg1:         {price: 5000, defindex: 11, slot: primary,   verified: unverified}
+      scar20:        {price: 5000, defindex: 38, slot: primary,   verified: unverified}
+      # Heavy
+      nova:          {price: 1050, defindex: 35, slot: primary,   verified: unverified}
+      xm1014:        {price: 2000, defindex: 25, slot: primary,   verified: unverified}
+      sawedoff:      {price: 1100, defindex: 29, slot: primary,   verified: unverified}
+      mag7:          {price: 1300, defindex: 27, slot: primary,   verified: unverified}
+      m249:          {price: 5200, defindex: 14, slot: primary,   verified: unverified}
+      negev:         {price: 1700, defindex: 28, slot: primary,   verified: unverified}
+      # Grenades
+      flashbang:     {price: 200,  defindex: 43, slot: grenade,   verified: observed}
+      smokegrenade:  {price: 300,  defindex: 45, slot: grenade,   verified: observed}
+      hegrenade:     {price: 300,  defindex: 44, slot: grenade,   verified: observed}
+      molotov:       {price: 400,  defindex: 46, slot: grenade,   verified: observed}
+      incendiary:    {price: 500,  defindex: 48, slot: grenade,   verified: observed}
+      decoy:         {price: 50,   defindex: 47, slot: grenade,   verified: observed}
+      # Not for sale, listed so inventories can be read
+      c4:            {defindex: 49, slot: c4}

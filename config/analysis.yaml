@@ -1,0 +1,123 @@
+# Settings for the analysis. Every result StratMax shows carries a sample size (n) and a confidence level
+# computed from these thresholds, so the AI and you read results the same way (see the glossary).
+
+confidence:
+  # Confidence by number of rounds behind a per-round stat (K/D, ADR, KAST, rating...).
+  rounds:
+    insufficient_below: 20   # fewer than 20 rounds: "insufficient" - do not draw conclusions
+    low_below: 60            # 20-59: low
+    medium_below: 200        # 60-199: medium; 200 or more: high
+  # Confidence by number of events behind a rate (opening duel win %, clutch win %, headshot %...).
+  events:
+    insufficient_below: 5
+    low_below: 15
+    medium_below: 40
+  # Confidence for timings (number of rounds with a measured time).
+  timings:
+    insufficient_below: 5
+    low_below: 12
+    medium_below: 30
+
+rating:
+  # "SM rating": an approximation of HLTV's Rating 2.0 using the community-reconstructed formula
+  # (HLTV's exact formula is not public; decision D-011). Shown with its components so it is never
+  # mistaken for HLTV's own number.
+  #   impact = impact_kpr * KPR + impact_apr * APR + impact_const
+  #   rating = kast * KAST% + kpr * KPR + dpr * DPR + impact * impact + adr * ADR + const
+  kast: 0.0073
+  kpr: 0.3591
+  dpr: -0.5329
+  impact: 0.2372
+  adr: 0.0032
+  const: 0.1587
+  impact_kpr: 2.13
+  impact_apr: 0.42
+  impact_const: -0.41
+
+timings:
+  # Player positions are read every this many ticks for timings and habits (16 ticks = 0.25 s at 64 tick).
+  sample_every_ticks: 16
+  # Where players stand this many seconds after freeze end counts as their "setup position".
+  setup_seconds: 20
+
+tendencies:
+  # Provisional labels from the share of rounds in which a player takes the round's opening duel
+  # (kills or dies first). Tuned once benchmarks exist (Phase 4).
+  entry_from: 0.25     # 25 % or more of rounds: "entry"
+  support_below: 0.12  # under 12 %: "support"; in between: "mixed"
+
+pressure:
+  # Pressure report (Phase 3b, D-058): a player's rounds in tense situations against their other rounds.
+  # A difference becomes a written observation only when it is at least this big AND both sides have at least
+  # "low" confidence. Smaller or thinner differences still appear in the numbers, just not as sentences.
+  observe_differences:
+    round_win_pct: 15          # percentage points
+    kills_per_round: 0.15
+    adr: 15
+    kast_pct: 12               # percentage points
+    opening_duel_share: 0.10   # share of rounds taking the opening duel (0.10 = 10 points)
+    opening_win_pct: 15        # percentage points
+    first_contact_s: 3         # seconds earlier or later
+    utility_per_round: 0.5     # grenades per round
+    usual_setup_share: 0.15    # share of rounds in the usual setup spot
+    duel_win_pct: 15           # fights after vs before the first teammate death, percentage points
+  # "After a failed buy" uses the economy's failed buys (a lost force, half-buy or full buy; D-086).
+  # Match length when a demo does not record it (mp_maxrounds / mp_overtime_maxrounds).
+  default_max_rounds: 24
+  default_ot_max_rounds: 6
+
+duels:
+  # Duels and positioning (Phase 4a, D-070). Provisional; tuned against benchmarks in Phase 4c.
+  gap_s: 3.0            # hits between the same two players more than this far apart start a new duel
+  trade_range: 1200     # teammates within this many units (and with line of sight to the opponent) could trade
+  alone_range: 800      # no teammate within this many units = the player took the fight alone
+  lookback_s: 2.0       # how far back to look for the moment the two could first see each other
+  moving_speed: 110     # units/s at the first shot above which the shot counts as "moving" (4b sets per-weapon values)
+  low_health: 50        # going into a fight with less health than this counts as "low health"
+  min_duels_for_spot: 5 # a zone needs this many duels to be called a best or worst spot
+
+movement:
+  # Movement (Phase 4b, D-072..D-074). Provisional; tuned against benchmarks in Phase 4c.
+  jump_vz: 200          # a jump = leaving the ground with upward speed above this (CS2 jumps reach ~285 u/s)
+  spot_radius: 80       # a jump counts as an attempt at a spot when it starts within this many units of the takeoff
+  spot_heading_tol: 45  # ... heading the same way within this many degrees
+  spot_gain_tol: 16     # made = landed at least the spot's height minus this
+  retry_s: 3            # another try within this many seconds after a miss is a retry
+  min_climbs: 6         # a place needs this many climbing jumps in the stored demos to be drafted as a jump spot
+  late_margin_s: 5      # reaching the usual spot more than this after the player's own median = late
+  loud_speed: 150       # running faster than this (u/s) makes noise (CS2's exact audibility isn't modelled)
+  hear_range: 1100      # ... and it counts when an alive enemy is within this many units
+  found_s: 5            # "found" = hit or killed within this many seconds after a loud moment
+  utility_near: 350     # enemy smokes/fires landing within this many units of a usual spot count as utility at it
+
+shared_history:
+  # How a prospect and your players played together (Phase 7a, D-098).
+  trade_window_s: 5.25  # killing a teammate's killer within this many seconds is a trade (awpy's window)
+  team_flash_min_s: 1.0 # a flash that blinds a teammate at least this long counts as a team flash
+
+fit:
+  # Fit report for watched players (Phase 7b, D-099). Role labels are provisional: the numbers are always shown too.
+  entry_from: 0.25             # takes the round's first duel in at least this share of rounds
+  second_trade_kills: 0.18     # trade kills per round
+  support_opening_below: 0.15  # rarely takes the first duel ...
+  support_flashes: 0.8         # ... and throws at least this many flashes per round
+  awp_share: 0.25              # AWP in at least this share of rounds
+  lurker_alone: 0.5            # T side: no teammate within duels.alone_range for at least this share of the time
+  anchor_area: 0.6             # CT: sets up in the same area in at least this share of rounds
+  rotator_area: 0.4            # CT: the most common setup area stays below this share
+  conflict_overlap: 0.5        # setup zones shared with a current player from this overlap on = a conflict
+  open_zone_from: 0.2          # an open spot: the prospect sets up there at least this often ...
+  open_zone_others_below: 0.1  # ... and no other player reaches this share
+  min_match_rounds: 12         # a match needs this many rounds to count for consistency
+
+review:
+  # Heatmaps and the round overlay on the review page (Phase 9c, D-105).
+  heatmap_every_s: 1.0      # "where they stand" heatmaps use one position per player every this many seconds
+  hold_speed: 40            # "holding": moving slower than this (u/s; crouch-walking is ~85, shift-walking ~130)
+  heatmap_cell_px: 8        # heatmap cells in radar pixels (1024 px radar: 8 px = 8 x the map's scale in units)
+  overlay_every_s: 0.5      # the overlay sends one position per player every this many seconds; the page draws between
+  overlay_max_rounds: 30    # at most this many rounds drawn at once (newest matches first), so the page stays fast
+  # StratMax as an app (Phase 12a, D-108): it stops when no StratMax tab has been open for this many seconds
+  # (a reload or moving to another StratMax page takes about a second) ...
+  app_close_grace_s: 10
+  app_first_page_s: 120     # ... or when no StratMax page opened at all within this many seconds of the start

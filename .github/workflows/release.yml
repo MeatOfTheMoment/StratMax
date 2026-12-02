@@ -1,0 +1,52 @@
+# Releases (Phase 12d, D-118): pushing a tag like v0.2.0 runs the unit tests, builds the Windows installer with
+# Inno Setup and publishes it on the repository's Releases page with its SHA-256, which installed copies check
+# before installing an update. The tag must match the version in pyproject.toml.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14"
+
+      - name: Tag matches the version
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} but pyproject.toml says $v" }
+
+      - name: Unit tests
+        run: |
+          uv sync --frozen
+          uv run ruff check .
+          uv run pytest tests/unit -q
+
+      - name: Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          uv run python scripts/build_installer.py --iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" --uv (Get-Command uv).Source
+          Get-ChildItem build\installer\StratMax-Setup-*.exe | ForEach-Object {
+            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$h  $($_.Name)" | Set-Content -NoNewline -Encoding ascii "$($_.FullName).sha256"
+          }
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" (Get-ChildItem build\installer\StratMax-Setup-*) --title "StratMax ${{ github.ref_name }}" --generate-notes

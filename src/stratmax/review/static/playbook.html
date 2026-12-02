@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StratMax strat board</title>
+<link rel="icon" href="/static/stratmax.png">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/review.css">
+<link rel="stylesheet" href="/static/maps.css">
+<link rel="stylesheet" href="/static/playbook.css">
+<meta name="stratmax-token" content="__TOKEN__">
+</head>
+<body class="board">
+<header>
+  <strong>StratMax</strong>
+  <label class="muted">Map <select id="pmap"></select></label>
+  <label class="muted">Play <select id="psel"></select></label>
+  <button id="newplay" title="Start a new play from scratch">New play</button>
+  <span id="status" class="muted"></span>
+  <div id="levelbox" class="floorbtns" role="group" aria-label="Floor shown on the map" hidden>
+    <button data-level="upper" class="on" title="Show the upper floor (U)">Upper floor</button>
+    <button data-level="lower" title="Show the lower floor (L)">Lower floor</button>
+  </div>
+  <button id="helpbtn" title="How the strat board works (?)">?</button>
+</header>
+<div id="btools" role="toolbar" aria-label="Strat board tools">
+  <div class="grp">
+    <button data-tool="select" class="on" title="Select and move (V): drag a player or grenade; right-click a player to remove its spot at this time">Move</button>
+    <button data-tool="player" title="Place a player at the current time (P); up to 5">Player</button>
+  </div>
+  <div class="grp" aria-label="Grenades">
+    <button data-tool="smoke" title="Smoke landing spot (S)">Smoke</button>
+    <button data-tool="fire" title="Molotov / incendiary landing spot (M)">Molotov</button>
+    <button data-tool="flash" title="Flash landing spot (F)">Flash</button>
+    <button data-tool="he" title="HE landing spot (H)">HE</button>
+  </div>
+  <div class="grp" aria-label="Drawing">
+    <button data-tool="line" title="Line: click points, double-click or Enter to finish">Line</button>
+    <button data-tool="arrow" title="Arrow: click points, double-click or Enter to finish (A)">Arrow</button>
+    <button data-tool="zone" title="Zone: click corners, double-click or Enter to close">Zone</button>
+    <button data-tool="text" title="Label (T)">Text</button>
+  </div>
+  <div class="grp swatches" aria-label="Colour"></div>
+  <div class="grp">
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+  </div>
+  <div class="grp">
+    <label class="muted check"><input type="checkbox" id="timed" checked> Timed grenades</label>
+    <button id="exportpng" title="Save the board at this moment as a picture">Export PNG</button>
+    <button id="save" class="primary" title="Save the play (Ctrl+S)">Save</button>
+  </div>
+</div>
+<main class="bd">
+  <aside id="left">
+    <h2>Play</h2>
+    <div id="editbox" hidden>
+      <label>Name <input id="e-name" maxlength="80"></label>
+      <div class="pair">
+        <label>Side <select id="e-side"><option>T</option><option>CT</option></select></label>
+        <label>Target site <select id="e-site"><option value="">none</option><option>A</option><option>B</option></select></label>
+      </div>
+      <label>Whose play <input id="e-team" placeholder="my team"></label>
+      <label>Only on these buys <input id="e-buys" placeholder="e.g. full_buy, half_buy (empty = any)"></label>
+      <label>Notes <textarea id="e-notes" rows="3" maxlength="2000"></textarea></label>
+      <div id="summary" class="kv2"></div>
+      <details>
+        <summary>Matching rules</summary>
+        <div class="pair">
+          <label title="A slot counts as in place within this many units">In place within <input id="e-dist" type="number" min="50" max="3000" step="25"></label>
+          <label title="A grenade counts within this many units of its spot">Grenade within <input id="e-udist" type="number" min="50" max="3000" step="25"></label>
+        </div>
+        <div class="pair">
+          <label title="Seconds a grenade may land outside its window">Grenade time +- s <input id="e-time" type="number" min="0" max="30" step="0.5"></label>
+          <label title="A round counts as this play from this score (0-1)">Threshold <input id="e-thr" type="number" min="0.05" max="1" step="0.05"></label>
+        </div>
+        <label>Variant of <input id="e-variant" placeholder="another play's id (optional)"></label>
+      </details>
+      <label class="check"><input type="checkbox" id="e-private"> Private (never shown to an AI client)</label>
+      <button id="delete">Delete play</button>
+      <p id="emsg" class="muted small"></p>
+      <h2>Found in your rounds</h2>
+      <label class="muted small">Scope <select id="rscope"><option value="default">default (no benchmarks)</option><option value="all">all</option></select></label>
+      <button id="run">Find it in the rounds</button>
+      <div id="repbox" class="muted small"></div>
+      <ol id="rrounds"></ol>
+      <div id="plbox2" hidden>
+        <h2>Save as a playlist</h2>
+        <input id="plname" maxlength="80" placeholder="playlist name">
+        <select id="plonly"><option value="all">every round it was run</option><option value="lost">only lost rounds</option><option value="won">only won rounds</option></select>
+        <button id="plsave">Save playlist</button>
+        <p id="plmsg" class="muted small"></p>
+      </div>
+      <h2>Example rounds</h2>
+      <ol id="examples"></ol>
+      <div id="spread" class="muted small"></div>
+    </div>
+    <p id="empty" class="muted small">Pick a play above, press <b>New play</b>, or make one from a real round in the
+      <a href="/replay">replay</a> (Playbook in its toolbar).</p>
+  </aside>
+  <section id="stage">
+    <div id="view">
+      <canvas id="map" width="1024" height="1024"></canvas>
+      <div id="tip" hidden></div>
+    </div>
+  </section>
+  <aside id="right">
+    <h2>Players</h2>
+    <div id="slots"></div>
+    <h2>Grenades</h2>
+    <ol id="nades"></ol>
+    <h2>Drawings</h2>
+    <ol id="shapes"></ol>
+  </aside>
+</main>
+<footer id="bottom">
+  <div id="controls">
+    <button id="play" title="Play the plan (space)">Play</button>
+    <div id="scrub"><div id="marks"></div><input id="slider" type="range" min="0" max="40" step="0.5" value="0" aria-label="Seconds after freeze end"></div>
+    <span id="clock">0.0 s</span>
+    <label class="muted">Length <input id="plen" type="number" min="10" max="200" step="5" value="40" title="Seconds shown on the timeline"></label>
+  </div>
+</footer>
+<div id="help" hidden role="dialog" aria-modal="true" aria-labelledby="helptitle">
+  <div class="hbox">
+    <h2 id="helptitle">How the strat board works</h2>
+    <ol>
+      <li><b>A play</b> is your team's players at set times after freeze end, the grenades with where and when they
+        land, drawings, and the target site. StratMax finds it in your demos (Found in your rounds).</li>
+      <li><b>Move the timeline</b> to a time, pick <b>Player</b> and click the map: that player stands there at that time.
+        Move to a later time and drag the player with <b>Move</b>: they walk there. Play shows the plan moving.</li>
+      <li><b>Grenades:</b> pick Smoke, Molotov, Flash or HE and click where it lands. It lands around the time on the
+        timeline (change the window in the list on the right). With "Timed grenades" off they are always shown.</li>
+      <li><b>Drawings:</b> lines, arrows, zones and labels in six colours, for the whole play.</li>
+      <li><b>Cards on the right:</b> each player's role, an optional fixed player, what they buy and what they do.</li>
+      <li><b>Save</b> keeps the play in your playbook (the old version stays in history).</li>
+    </ol>
+    <h2>Keys</h2>
+    <table class="t"><tr><td>V, P, S, M, F, H, A, T</td><td>move, player, smoke, molotov, flash, HE, arrow, text</td></tr>
+      <tr><td>Space</td><td>play / pause</td></tr><tr><td>&larr; &rarr;</td><td>1 s back / forward</td></tr>
+      <tr><td>Ctrl+Z, Ctrl+Y, Ctrl+S</td><td>undo, redo, save</td></tr><tr><td>Enter, Esc</td><td>finish / drop a line</td></tr>
+      <tr><td>Mouse wheel, right-drag on empty map</td><td>zoom, move the map; 0 fits it again</td></tr><tr><td>U, L</td><td>upper / lower floor</td></tr></table>
+    <label class="check"><input type="checkbox" id="helpseen"> Don't show this again</label>
+    <button id="helpok" class="primary">Got it</button>
+  </div>
+</div>
+<script src="/static/playbook.js"></script>
+<script src="/static/alive.js"></script>
+<script src="/static/shell.js"></script>
+</body>
+</html>

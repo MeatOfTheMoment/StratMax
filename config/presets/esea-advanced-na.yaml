@@ -1,0 +1,17 @@
+# ESEA Advanced North America - the team's TARGET division (D-050). Filled from FACEIT in Phase 6; until then add
+# demos by hand with scope benchmark:esea-advanced-na.
+# Preset = a named benchmark dataset (Phase 4c, D-077). Its matches are the ones tagged benchmark:esea-advanced-na.
+
+id: esea-advanced-na
+name: ESEA Advanced NA
+tier: division                # tier1 or division
+division: ESEA Advanced
+region: NA
+source: faceit         # hltv-manual or faceit (Phase 6)
+rules:
+  max_age_days: 120          # matches older than this are left out (kept on disk, just not used)
+  max_maps_per_team_per_map: 4  # newest N maps per team per map, so one team can't dominate the benchmark
+  patch_cutoff: null           # YYYY-MM-DD: leave out matches before a patch or map rework (see config/patches.yaml)
+teams: all                     # all, or a list of team names to include
+scouting: []                   # teams whose full habit/scouting profiles may be built from these demos (CLAUDE.md)
+min_player_rounds: 20          # a player needs this many rounds on the map to count in the benchmark

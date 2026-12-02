@@ -1,0 +1,17 @@
+# Tier 1 reference. Demos come from HLTV match pages the owner downloads by hand (no automated HLTV access, D-014).
+# Tag them with scope benchmark:tier1 (`stratmax scope add MATCH benchmark --preset tier1`).
+# Preset = a named benchmark dataset (Phase 4c, D-077). Its matches are the ones tagged benchmark:tier1.
+
+id: tier1
+name: Tier 1 (HLTV, manual downloads)
+tier: tier1                # tier1 or division
+division: null
+region: world
+source: hltv-manual         # hltv-manual or faceit (Phase 6)
+rules:
+  max_age_days: 180          # matches older than this are left out (kept on disk, just not used)
+  max_maps_per_team_per_map: 5  # newest N maps per team per map, so one team can't dominate the benchmark
+  patch_cutoff: null           # YYYY-MM-DD: leave out matches before a patch or map rework (see config/patches.yaml)
+teams: all                     # all, or a list of team names to include
+scouting: []                   # teams whose full habit/scouting views may be built from these demos (set them in the app: Setup and help > Benchmark presets)
+min_player_rounds: 20          # a player needs this many rounds on the map to count in the benchmark

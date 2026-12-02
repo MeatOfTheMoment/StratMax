@@ -1,0 +1,27 @@
+# Your team (StratMax recognises your team in every demo by its players, not by the team name, because scrims and
+# FACEIT matches often show names like "team_<player>").
+#
+# Easiest: set this up in the app (Setup and help > Your team) and add your players there (Teams > Roster).
+# Or edit this file; StratMax reads it the first time it needs your team.
+#
+# A side counts as your team when at least `min_roster_players` of the players on that side are on your roster at
+# the match date. The roster history then lives in StratMax's database (stand-ins, new players, former players).
+
+team:
+  name: My team
+  # Other names your team appears under in demos (optional; players decide, names only help when players are unknown).
+  aliases: []
+  faceit_team_id: null        # optional
+  region: NA
+  current_division: null      # e.g. ESEA Main: decides the "current division" benchmark
+  target_division: null       # e.g. ESEA Advanced: decides the "target division" benchmark
+  # Your map pool, in your order of preference.
+  map_pool: [de_nuke, de_mirage, de_ancient, de_anubis, de_inferno, de_dust2, de_train]
+
+recognition:
+  min_roster_players: 3
+
+# Statuses: active, stand-in, benched, former, trial, prospect. Dates: YYYY-MM-DD; empty = open-ended.
+# Roles (optional): entry, second, support, awp, lurker, anchor, rotator, igl.
+# Example: - {steamid: 76561190000000101, name: Alpha, status: active}
+roster_seed: []

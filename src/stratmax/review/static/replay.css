@@ -1,0 +1,76 @@
+/* Reworked replay (Phase 12e, D-113): score bar, player cards on both sides, one timeline, one toolbar */
+body.replay { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+body.replay header { flex: none; }
+#helpbtn { margin-left: auto; font-weight: 700; width: 30px; }
+#scorebar { flex: none; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+#scorebar .team { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 700; min-width: 0; }
+#scorebar .left { justify-content: flex-end; }
+#scorebar .tname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#scorebar .tscore { font-size: 24px; color: var(--text); font-variant-numeric: tabular-nums; }
+#scorebar .clockbox { text-align: center; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 22px; min-width: 180px; }
+#bigclock { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
+#scorebar #roundhead { font-size: 12px; max-width: 420px; }
+main.rp { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr) 236px; position: relative; height: auto; }
+.cards { overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; border: 0; }
+.pcard { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; cursor: pointer; }
+.pcard.T { box-shadow: inset 3px 0 0 var(--t); } .pcard.CT { box-shadow: inset 3px 0 0 var(--ct); }
+#cardsB .pcard.T { box-shadow: inset -3px 0 0 var(--t); } #cardsB .pcard.CT { box-shadow: inset -3px 0 0 var(--ct); }
+.pcard.dead { opacity: .42; }
+.pcard.focus { border-color: #fff; }
+.pcard.bomb { background: rgba(255, 43, 43, .12); }
+.pcard .row1 { display: flex; align-items: baseline; gap: 6px; }
+.pcard .pname { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard .kda { margin-left: auto; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pcard .hpbar { height: 5px; background: #2a2f37; border-radius: 3px; margin: 4px 0 3px; overflow: hidden; }
+.pcard .hpbar > span { display: block; height: 100%; background: #5cc35c; }
+.pcard .hpbar.low > span { background: #e0a83c; } .pcard .hpbar.crit > span { background: #e05a5a; }
+.pcard .row2 { display: flex; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pcard .money { margin-left: auto; color: #7fd47f; }
+.pcard .gearico { display: inline-flex; gap: 3px; color: var(--muted); }
+.pcard .gearico svg { width: 13px; height: 13px; }
+.pcard .loadout { margin-top: 3px; }
+.pcard .flashed { color: #fff36b; font-size: 11px; }
+#stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 6px 8px; overflow: hidden; }
+#toolbar { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; padding-bottom: 6px; }
+#toolbar button { padding: 3px 12px; font-size: 13px; }
+#toolbar button.on { background: #2d4a6b; border-color: var(--accent); color: #fff; }
+.badge2 { font-size: 11px; color: var(--muted); }
+#toolbar button.on .badge2 { color: #cfe2ff; }
+#panel { position: absolute; top: 0; right: 0; bottom: 0; width: 330px; background: var(--bg); border-left: 1px solid var(--line);
+  box-shadow: -6px 0 18px rgba(0,0,0,.4); display: flex; flex-direction: column; z-index: 20; }
+#panel[hidden] { display: none; }
+#panel .phead { display: flex; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+#panel .phead button { margin-left: auto; }
+#panel .pbody { overflow: auto; padding: 8px 12px; }
+#panel .pbody > div { display: none; }
+#panel .pbody > div.on { display: block; }
+#panel #drawbar { flex-direction: column; align-items: stretch; }
+#panel #drawbar input { width: 100%; }
+#panel .tools { justify-content: center; }
+footer#bottom { flex: none; border-top: 1px solid var(--line); padding: 6px 12px 8px; }
+.rstrip { display: flex; gap: 3px; flex-wrap: wrap; margin-bottom: 6px; justify-content: center; }
+.rstrip button { width: 26px; height: 22px; padding: 0; font-size: 11px; font-weight: 700; border-radius: 3px; color: #111; border: 1px solid transparent; }
+.rstrip button.T { background: var(--t); } .rstrip button.CT { background: var(--ct); }
+.rstrip button.on { outline: 2px solid #fff; outline-offset: 1px; }
+.rstrip button.half { margin-left: 10px; }
+.rstrip button.none { background: #444; color: #ccc; }
+body.replay #controls { display: flex; gap: 10px; align-items: center; padding: 0; }
+body.replay #scrub { flex: 1; position: relative; padding-top: 12px; }
+body.replay #slider { width: 100%; margin: 0; }
+body.replay #marks { position: absolute; left: 0; right: 0; top: 0; height: 12px; pointer-events: auto; }
+body.replay #marks i { position: absolute; top: 2px; width: 3px; height: 9px; border-radius: 1px; cursor: pointer; transform: translateX(-1px); }
+body.replay #marks i.kT { background: var(--t); } body.replay #marks i.kCT { background: var(--ct); }
+body.replay #marks i.mk { background: var(--mark); height: 12px; top: 0; }
+body.replay #marks i.bomb { background: #ff2b2b; width: 7px; height: 7px; top: 3px; border-radius: 0; transform: translateX(-3px) rotate(45deg); }
+body.replay #marks i.defuse { background: var(--ct); }
+body.replay #marks i.drw { background: rgba(255, 214, 10, .55); height: 3px; top: 9px; border-radius: 2px; transform: none; }
+body.replay #clock { width: 130px; }
+#help { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; z-index: 200; }
+#help[hidden] { display: none; }
+#help .hbox { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 22px; max-width: 620px; max-height: 88vh; overflow: auto; font-size: 13px; }
+#help h2:first-child { margin-top: 0; }
+#help ol { padding-left: 18px; }
+#help li { margin-bottom: 6px; }
+#help .check { display: flex; align-items: center; gap: 6px; margin: 10px 0; color: var(--muted); }
+#help #helpok { width: 100%; padding: 7px; }
+@media (max-width: 1100px) { main.rp { grid-template-columns: 190px minmax(0, 1fr) 190px; } }

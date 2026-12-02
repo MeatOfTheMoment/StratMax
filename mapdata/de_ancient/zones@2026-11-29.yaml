@@ -1,0 +1,190 @@
+# Ancient zones, version 2026-11-19. Decision D-010, D-065.
+#
+# How a position becomes a zone: polygons (none drawn yet) first, then the game's own place name through `places`.
+# The places are the 18 place names the game reported on the two stored Ancient demos (the FACEIT-server scrim and
+# FURIA vs Falcons); a place not listed here keeps the game's own name.
+#
+# Names: the game's own place names, written out. They are NOT the team's callouts yet: like Nuke (D-042), the owner
+# marks the team's callouts on the picture (`uv run stratmax zones picture ancient`, docs/maps/de_ancient-zones.png)
+# and they are added here as names or drawn spots.
+#
+# area: the larger area each zone belongs to, used by team habits (CT stacks, where a team sets up). DRAFT by
+# StratMax from where each place lies on the radar picture (docs/maps/de_ancient-zones.png), for the owner to check:
+# A = A site and its approaches/rooms, B = B site and its approaches, mid, t_side, ct_side.
+#
+# Edited in the map editor on 2026-11-29.
+
+map: de_ancient
+valid_from: 2023-09-27
+
+places:
+  TSpawn:       {zone: t_spawn,       name: T Spawn, area: t_side}
+  CTSpawn:      {zone: ct_spawn,      name: CT Spawn, area: ct_side}
+  BombsiteA:    {zone: a_site,        name: A Site, site: A, area: A}
+  BombsiteB:    {zone: b_site,        name: B Site, site: B, area: B}
+  MainHall:     {zone: main_hall,     name: Main Hall, area: A}
+  SideHall:     {zone: side_hall,     name: Side Hall, area: A}
+  Outside:      {zone: outside,       name: Outside, area: A}
+  House:        {zone: house,         name: House, area: mid}
+  Alley:        {zone: alley,         name: Alley, area: B}
+  SideEntrance: {zone: side_entrance, name: Side Entrance, area: B}
+  Ramp:         {zone: ramp,          name: Ramp, area: B}
+  TSideLower:   {zone: t_side_lower,  name: T Side Lower, area: B}
+  Ruins:        {zone: ruins,         name: Ruins, area: B}
+  Middle:       {zone: middle,        name: Middle, area: mid}
+  TopofMid:     {zone: top_of_mid,    name: Top of Mid, area: mid}
+  TSideUpper:   {zone: t_side_upper,  name: T Side Upper, area: mid}
+  Tunnel:       {zone: tunnel,        name: Tunnel, area: B}
+  Water:        {zone: water,         name: Water, area: B}
+
+polygons:
+  - zone: donut
+    name: Donut
+    area: A
+    within: [SideHall]
+    z: [63, 230]
+    polygon: [[-1029, -404], [-1029, 59], [-1596, 61], [-1686, -40], [-1684, -418]]
+  - zone: ramp_2
+    name: Ramp
+    area: B
+    within: [Ramp, BombsiteB]
+    z: [-28, 199]
+    polygon: [[1148, -289], [1352, -91], [1445, -638], [1178, -671], [1180, -604], [1152, -606]]
+  - zone: bottom_ramp
+    name: Bottom Ramp
+    area: B
+    within: [Ramp]
+    z: [-39, 87]
+    polygon: [[1398, -647], [1404, -910], [1215, -908], [1225, -865], [1173, -859], [1169, -679]]
+  - zone: b_doors
+    name: B Doors
+    area: B
+    within: [Ruins, TSideLower]
+    z: [-36, 82]
+    polygon: [[1179, -1040], [975, -1040], [972, -874], [1222, -863]]
+  - zone: temple
+    name: Temple
+    area: ct_side
+    within: [CTSpawn, BombsiteA]
+    z: [32, 199]
+    polygon: [[-720, 1516], [-1525, 1515], [-1512, 1244], [-1481, 1035], [-1222, 1042], [-1215, 1256], [-711, 1261]]
+  - zone: big_box
+    name: Big Box
+    area: A
+    within: [BombsiteA]
+    z: [12, 225]
+    polygon: [[-1669, 911], [-1752, 773], [-1954, 845], [-1843, 1016]]
+  - zone: a_boost
+    name: Tree/A Boost
+    area: A
+    within: [BombsiteA]
+    z: [35, 265]
+    polygon: [[-1665, 503], [-1936, 503], [-1935, 341], [-1724, 339], [-1647, 422]]
+  - zone: shelf
+    name: Shelf
+    area: mid
+    within: [Middle]
+    z: [124, 236]
+    polygon: [[-264, -312], [-295, -312], [-303, -670], [-257, -667]]
+  - zone: xbox
+    name: Xbox
+    area: mid
+    within: [Middle]
+    z: [-8, 243]
+    polygon: [[-269, -901], [-269, -793], [-350, -794], [-354, -722], [-413, -722], [-410, -902]]
+  - zone: elbow
+    name: Elbow
+    area: A
+    within: [Outside, Middle]
+    z: [-7, 193]
+    polygon: [[-1039, -625], [-1039, -775], [-1239, -776], [-1241, -884], [-955, -887], [-959, -623]]
+  - zone: cave_box
+    name: Cave Box
+    area: B
+    within: [SideEntrance]
+    z: [115, 300]
+    polygon: [[450, 323], [452, 247], [305, 247], [300, 320]]
+  - zone: cave
+    name: Cave
+    area: B
+    within: [SideEntrance, BombsiteB]
+    z: [93, 290]
+    polygon: [[538, -407], [310, -367], [304, 245], [453, 247], [453, 323], [625, 302], [625, -140], [534, -264]]
+  - zone: default_b
+    name: Default B
+    area: B
+    within: [BombsiteB]
+    z: [90, 156]
+    polygon: [[658, 10], [656, -68], [947, -71], [943, 202], [862, 201], [867, 8]]
+  - zone: ninja
+    name: Ninja
+    area: B
+    within: [BombsiteB]
+    z: [96, 213]
+    polygon: [[781, -349], [783, -238], [566, -238], [566, -368]]
+  - zone: headshot
+    name: Headshot
+    area: B
+    within: [BombsiteB]
+    z: [81, 275]
+    polygon: [[1336, 397], [1154, 392], [1126, 227], [1345, 225]]
+  - zone: short
+    name: Short
+    area: B
+    within: [Alley, BombsiteB]
+    z: [65, 257]
+    polygon: [[585, 969], [548, 371], [780, 396], [765, 982]]
+  - zone: long
+    name: Long
+    area: B
+    within: [BombsiteB, Alley]
+    z: [64, 278]
+    polygon: [[1152, 1019], [1156, 397], [1437, 402], [1432, 1028]]
+  - zone: pillar
+    name: Pillar
+    area: B
+    within: [BombsiteB]
+    z: [90, 155]
+    polygon: [[659, 195], [658, 10], [865, 10], [860, 198]]
+  - zone: b_main_boost
+    name: B Main Boost
+    area: B
+    within: [TSideLower]
+    z: [94, 199]
+    polygon: [[1094, -612], [1095, -678], [1180, -678], [1177, -609]]
+  - zone: cheetah_jag
+    name: Cheetah/Jag
+    area: B
+    within: [SideEntrance, TSideUpper]
+    z: [113, 277]
+    polygon: [[20, -384], [404, -385], [538, -408], [543, -717], [316, -723], [99, -692], [-6, -593], [-7, -386]]
+  - zone: cubby
+    name: Cubby
+    area: mid
+    within: [Middle]
+    z: [24, 116]
+    polygon: [[-102, -310], [-303, -310], [-353, -97], [-99, -101]]
+  - zone: red
+    name: RED
+    area: mid
+    within: [House]
+    z: [56, 247]
+    polygon: [[-355, 926], [-364, 480], [-366, 266], [-668, 267], [-733, 733], [-732, 935]]
+  - zone: jump_up
+    name: Jump Up
+    area: mid
+    within: [Middle]
+    z: [-8, 246]
+    polygon: [[-224, -907], [-268, -905], [-268, -790], [-351, -791], [-350, -708], [-303, -707], [-303, -670], [-224, -668]]
+  - zone: cat
+    name: CAT
+    area: mid
+    within: [TSideUpper]
+    z: [107, 244]
+    polygon: [[-225, -668], [-224, -906], [326, -927], [321, -728], [96, -694], [63, -664]]
+  - zone: scaffold
+    name: Scaffold
+    area: mid
+    within: [TSideUpper]
+    z: [66, 273]
+    polygon: [[324, -726], [326, -925], [597, -927], [593, -720]]

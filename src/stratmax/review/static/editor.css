@@ -1,0 +1,46 @@
+/* Map editor (Phase 9b, D-104); shares review.css */
+header nav a { color: var(--accent); text-decoration: none; margin-right: 6px; }
+header nav b { color: var(--text); }
+#modes { display: flex; gap: 0; }
+#modes button { border-radius: 0; }
+#modes button:first-child { border-radius: 4px 0 0 4px; }
+#modes button:last-child { border-radius: 0 4px 4px 0; }
+#modes button.on, button.primary:not(:disabled) { background: #2d4a6b; border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+main.editor { grid-template-columns: minmax(0, 1fr) 340px; }
+#hint { min-height: 20px; }
+#view canvas { cursor: crosshair; }
+#panel h3 { font-size: 14px; margin: 10px 0 6px; }
+#panel label { display: block; margin: 6px 0 2px; color: var(--muted); font-size: 12px; }
+#panel input[type=text], #panel input[type=number], #panel select, #panel textarea {
+  width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px;
+  padding: 4px 6px; font: inherit;
+}
+#panel .row { display: flex; gap: 6px; align-items: center; }
+#panel .row > * { flex: 1; }
+#panel .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#panel ul { list-style: none; margin: 0; padding: 0; }
+#panel li.item { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+#panel li.item:hover { background: var(--panel); }
+#panel li.item.on { background: #2b3340; }
+#panel .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+#panel .places { max-height: 140px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px; }
+#panel .places label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); }
+.danger { border-color: #8a3a3a; }
+.note { font-size: 12px; color: var(--muted); margin: 6px 0; }
+#dialog { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
+#dialog[hidden] { display: none; }
+#dialog .box { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; width: min(520px, 92vw); }
+#dialog table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+#dialog td { padding: 2px 4px; border-bottom: 1px solid var(--line); }
+#dialog td.n { text-align: right; font-variant-numeric: tabular-nums; }
+#panel label > input, #panel label > select { font-size: 14px; margin-top: 2px; }
+header button, header nav, header label { white-space: nowrap; }
+#status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#dialog input[type=text] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
+#hview { display: block; background: #101215; border: 1px solid var(--line); border-radius: 4px; cursor: ns-resize; touch-action: none; margin-top: 4px; }
+#panel .floors { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+#panel button.floor { text-align: left; font-size: 12px; }
+#panel button.floor.on { background: #2d4a6b; border-color: var(--accent); }
+#panel details.exact { margin: 4px 0 8px; font-size: 12px; color: var(--muted); }
+#dialog .btns { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 10px; }

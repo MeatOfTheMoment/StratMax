@@ -1,0 +1,63 @@
+# How the review page writes weapons and items (D-103).
+#
+# kill_feed: the short weapon names stored with each kill (awpy's names, as in item_prices.yaml) and the label the
+#   kill feed shows, written the way CS2's own buy menu names them. A name that is missing is shown as stored.
+# items: labels for the game's own item names in a player's inventory (the demo stores them as the game shows
+#   them, for example "C4 Explosive"); names not listed are shown as they are. Every knife is shown as "Knife".
+
+kill_feed:
+  glock: Glock-18
+  hkp2000: P2000
+  usp_silencer: USP-S
+  usp_silencer_off: USP-S
+  p250: P250
+  elite: Dual Berettas
+  fiveseven: Five-SeveN
+  tec9: Tec-9
+  cz75a: CZ75-Auto
+  deagle: Desert Eagle
+  revolver: R8 Revolver
+  mac10: MAC-10
+  mp9: MP9
+  mp7: MP7
+  mp5sd: MP5-SD
+  ump45: UMP-45
+  p90: P90
+  bizon: PP-Bizon
+  galilar: Galil AR
+  famas: FAMAS
+  ak47: AK-47
+  m4a1: M4A4
+  m4a1_silencer: M4A1-S
+  m4a1_silencer_off: M4A1-S
+  sg556: SG 553
+  aug: AUG
+  ssg08: SSG 08
+  awp: AWP
+  g3sg1: G3SG1
+  scar20: SCAR-20
+  nova: Nova
+  xm1014: XM1014
+  sawedoff: Sawed-Off
+  mag7: MAG-7
+  m249: M249
+  negev: Negev
+  taser: Zeus x27
+  hegrenade: HE Grenade
+  inferno: Fire
+  molotov: Molotov
+  incgrenade: Incendiary
+  incendiary: Incendiary
+  flashbang: Flashbang
+  smokegrenade: Smoke Grenade
+  decoy: Decoy
+  planted_c4: C4
+  c4: C4
+  world: World
+  worldent: World
+
+items:
+  C4 Explosive: C4
+  High Explosive Grenade: HE Grenade
+  Incendiary Grenade: Incendiary
+  Decoy Grenade: Decoy

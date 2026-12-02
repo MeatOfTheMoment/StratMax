@@ -1,0 +1,8 @@
+# CS2 patches and map reworks that make older demos less comparable (Phase 4c, D-077). Game knowledge, versioned
+# data: add an entry when a patch changes economy, movement, weapons or a map, then set patch_cutoff in the presets
+# that should leave older matches out. StratMax only lists these; nothing is fetched.
+patches:
+  - date: 2023-09-27
+    name: Counter-Strike 2 release
+    maps: all
+    note: demos from before this are CS:GO and are not supported

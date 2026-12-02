@@ -1,0 +1,296 @@
+# Jump spots on de_nuke, version 2026-11-20. Decision D-072.
+#
+# DRAFT by StratMax: places where players in the stored demos regularly jumped up onto something (at least 6
+# climbing jumps). Each spot: where the jump starts (takeoff x, y, z), where it lands, how much higher (gain), which
+# way it goes (heading in degrees) and how many climbs were seen. Please give each spot a name and a purpose (e.g.
+# "boost onto Hut roof", "jump to Heaven from Rafters") and delete spots that aren't real jump spots. Easiest: menu 4.4
+# (or `stratmax jumps picture` + `stratmax jumps name`), which shows the spots numbered on the map. Positions are in
+# Hammer units, like the zone files.
+map: de_nuke
+spots:
+- id: j1
+  name: Jump spot 1
+  purpose: null
+  takeoff: [1147, -445, -416]
+  landing: [1146, -378, -127]
+  gain: 289
+  heading: 91
+  kind: boost or ladder (higher than a jump reaches)
+  climbs_seen: 256
+  zone_from: Hell
+  zone_to: Heaven
+- id: j2
+  name: Jump spot 2
+  purpose: null
+  takeoff: [1067, -1340, -381]
+  landing: [1070, -1348, -339]
+  gain: 42
+  heading: -70
+  kind: jump
+  climbs_seen: 41
+  zone_from: Outside A Side
+  zone_to: Outside A Side
+- id: j3
+  name: Jump spot 3
+  purpose: null
+  takeoff: [-633, -1142, -416]
+  landing: [-523, -1149, -154]
+  gain: 262
+  heading: -4
+  kind: boost or ladder (higher than a jump reaches)
+  climbs_seen: 73
+  zone_from: Outside T Side
+  zone_to: Outside T Side
+- id: j4
+  name: Jump spot 4
+  purpose: null
+  takeoff: [1267, -821, -360]
+  landing: [1272, -819, -312]
+  gain: 49
+  heading: 29
+  kind: jump
+  climbs_seen: 21
+  zone_from: Outside A Side
+  zone_to: Outside A Side
+- id: j5
+  name: Jump spot 5
+  purpose: null
+  takeoff: [119, -1415, -90]
+  landing: [121, -1435, -46]
+  gain: 44
+  heading: -84
+  kind: jump
+  climbs_seen: 34
+  zone_from: T Roof
+  zone_to: T Roof
+- id: j6
+  name: Jump spot 6
+  purpose: null
+  takeoff: [89, -1311, -160]
+  landing: [110, -1391, -95]
+  gain: 65
+  heading: -75
+  kind: jump
+  climbs_seen: 34
+  zone_from: T Roof
+  zone_to: T Roof
+- id: j7
+  name: Jump spot 7
+  purpose: null
+  takeoff: [1157, -1379, -340]
+  landing: [1263, -1435, -287]
+  gain: 53
+  heading: -28
+  kind: jump
+  climbs_seen: 16
+  zone_from: Outside A Side
+  zone_to: Outside A Side
+- id: j8
+  name: Jump spot 8
+  purpose: null
+  takeoff: [454, -1439, -608]
+  landing: [439, -1378, -415]
+  gain: 193
+  heading: 104
+  kind: boost or ladder (higher than a jump reaches)
+  climbs_seen: 16
+  zone_from: Vents
+  zone_to: A Site
+- id: j9
+  name: Jump spot 9
+  purpose: null
+  takeoff: [-1356, -1189, -416]
+  landing: [-1255, -1174, -362]
+  gain: 54
+  heading: 9
+  kind: jump
+  climbs_seen: 14
+  zone_from: T Spawn
+  zone_to: T Spawn
+- id: j10
+  name: Jump spot 10
+  purpose: null
+  takeoff: [177, -2054, -368]
+  landing: [183, -2050, -320]
+  gain: 48
+  heading: 30
+  kind: jump
+  climbs_seen: 23
+  zone_from: Outside South
+  zone_to: Outside South
+- id: j11
+  name: Jump spot 11
+  purpose: null
+  takeoff: [1065, -1359, -634]
+  landing: [1057, -1369, -607]
+  gain: 28
+  heading: -130
+  kind: jump
+  climbs_seen: 16
+  zone_from: Tunnels
+  zone_to: Tunnels
+- id: j12
+  name: Jump spot 12
+  purpose: null
+  takeoff: [185, -876, -416]
+  landing: [216, -811, -94]
+  gain: 322
+  heading: 65
+  kind: boost or ladder (higher than a jump reaches)
+  climbs_seen: 8
+  zone_from: Lobby
+  zone_to: Lobby
+- id: j13
+  name: Jump spot 13
+  purpose: null
+  takeoff: [392, 374, -424]
+  landing: [518, 395, -384]
+  gain: 40
+  heading: 9
+  kind: jump
+  climbs_seen: 28
+  zone_from: Ramp
+  zone_to: Ramp
+- id: j14
+  name: Jump spot 14
+  purpose: null
+  takeoff: [1757, -291, -352]
+  landing: [1637, -289, -301]
+  gain: 51
+  heading: 179
+  kind: jump
+  climbs_seen: 10
+  zone_from: Outside
+  zone_to: Zywoo
+- id: j15
+  name: Jump spot 15
+  purpose: null
+  takeoff: [-399, -1245, -288]
+  landing: [-276, -1283, -248]
+  gain: 40
+  heading: -17
+  kind: jump
+  climbs_seen: 10
+  zone_from: Outside T Side
+  zone_to: T Roof
+- id: j16
+  name: Jump spot 16
+  purpose: null
+  takeoff: [-29, -643, -172]
+  landing: [70, -664, -117]
+  gain: 55
+  heading: -12
+  kind: jump
+  climbs_seen: 6
+  zone_from: T Roof
+  zone_to: T Roof
+- id: j17
+  name: Jump spot 17
+  purpose: null
+  takeoff: [609, 581, -483]
+  landing: [503, 596, -428]
+  gain: 54
+  heading: 172
+  kind: jump
+  climbs_seen: 13
+  zone_from: Ramp
+  zone_to: Ramp
+- id: j18
+  name: Jump spot 18
+  purpose: null
+  takeoff: [691, 650, -480]
+  landing: [773, 590, -427]
+  gain: 52
+  heading: -36
+  kind: jump
+  climbs_seen: 10
+  zone_from: Ramp
+  zone_to: Ramp
+- id: j19
+  name: Jump spot 19
+  purpose: null
+  takeoff: [1327, -464, -128]
+  landing: [1315, -571, -85]
+  gain: 43
+  heading: -96
+  kind: jump
+  climbs_seen: 7
+  zone_from: Catwalk
+  zone_to: Catwalk
+- id: j20
+  name: Jump spot 20
+  purpose: null
+  takeoff: [-106, -1268, -190]
+  landing: [39, -1272, -160]
+  gain: 30
+  heading: -2
+  kind: jump
+  climbs_seen: 8
+  zone_from: T Roof
+  zone_to: T Roof
+- id: j21
+  name: Jump spot 21
+  purpose: null
+  takeoff: [656, 194, -415]
+  landing: [633, 326, -373]
+  gain: 41
+  heading: 100
+  kind: jump
+  climbs_seen: 14
+  zone_from: Ramp
+  zone_to: Ramp
+- id: j22
+  name: Jump spot 22
+  purpose: null
+  takeoff: [1343, -2327, -416]
+  landing: [1421, -2361, -373]
+  gain: 43
+  heading: -24
+  kind: jump
+  climbs_seen: 9
+  zone_from: Secret
+  zone_to: Secret
+- id: j23
+  name: Jump spot 23
+  purpose: null
+  takeoff: [-259, -1316, -248]
+  landing: [-132, -1333, -214]
+  gain: 34
+  heading: -8
+  kind: jump
+  climbs_seen: 12
+  zone_from: T Roof
+  zone_to: T Roof
+- id: j24
+  name: Jump spot 24
+  purpose: null
+  takeoff: [1715, -945, -352]
+  landing: [1650, -1023, -301]
+  gain: 51
+  heading: -130
+  kind: jump
+  climbs_seen: 7
+  zone_from: Outside CT Red
+  zone_to: Outside CT Red
+- id: j25
+  name: Jump spot 25
+  purpose: null
+  takeoff: [589, -2071, -368]
+  landing: [599, -2099, -339]
+  gain: 30
+  heading: -71
+  kind: jump
+  climbs_seen: 13
+  zone_from: Outside Red
+  zone_to: Outside Red
+- id: j26
+  name: Jump spot 26
+  purpose: null
+  takeoff: [703, -1270, -598]
+  landing: [657, -1229, -564]
+  gain: 34
+  heading: 139
+  kind: jump
+  climbs_seen: 8
+  zone_from: B Site
+  zone_to: B Site

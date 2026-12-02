@@ -1,0 +1,40 @@
+/* Drawings, playlists and clips on the replay page (Phase 9d, D-106); builds on review.css */
+#drawbar { display: flex; gap: 8px; align-items: center; padding-top: 6px; flex-wrap: wrap; }
+#drawbar .tools { display: flex; }
+#drawbar .tools button { border-radius: 0; }
+#drawbar .tools button:first-child { border-radius: 4px 0 0 4px; }
+#drawbar .tools button:last-child { border-radius: 0 4px 4px 0; }
+#drawbar .tools button + button { border-left: 0; }
+#drawbar button.on { background: #2d4a6b; border-color: var(--accent); color: #fff; }
+#drawbar .swatches { display: flex; gap: 3px; }
+#drawbar .swatches button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+#drawbar .swatches button.on { border-color: #fff; box-shadow: 0 0 0 1px #000; }
+#drawbar input { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; width: 160px; }
+#drawbar label { display: flex; gap: 4px; align-items: center; }
+button.primary { background: #2d4a6b; border-color: var(--accent); color: #fff; font-weight: 600; }
+#dinfo { flex: 1; min-width: 160px; font-size: 12px; }
+.small { font-size: 12px; margin: 4px 0; }
+#plbox select { width: 100%; }
+.plbtns { display: flex; gap: 4px; margin: 5px 0; }
+.plbtns button { flex: 1; padding: 3px 4px; font-size: 12px; }
+#plitems li { display: flex; gap: 4px; align-items: flex-start; padding: 3px 4px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+#plitems li:hover { background: var(--panel); }
+#plitems li.on { background: #2b3340; box-shadow: inset 3px 0 0 var(--accent); }
+#plitems li.gone { opacity: .4; }
+#plitems .cm { display: block; max-height: 2.8em; overflow: hidden; }
+#plitems .ibtns { margin-left: auto; display: flex; flex: none; }
+#plitems .ibtns button, #drawings .dbtns button { padding: 0 4px; font-size: 11px; border-radius: 3px; }
+.badge { color: #ffd60a; }
+#drawings li { padding: 3px 4px; font-size: 12px; }
+#drawings .dbtns { display: flex; gap: 3px; margin-top: 2px; }
+#clipbox label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+#clipbox label.check { flex-direction: row; align-items: center; gap: 5px; }
+#clipbox .pair { display: flex; gap: 6px; }
+#clipbox .pair label { flex: 1; min-width: 0; }
+#clipbox input[type=number] { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; }
+#cinfo a, #pbinfo a { color: var(--accent); }
+#pbbox label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+#pbbox input, #pbbox select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 3px 5px; font: inherit; font-size: 13px; }
+#pbbox button { width: 100%; margin-bottom: 6px; }
+#controls #scrub { min-width: 260px; }
+#controls #legend { flex: 0 1 auto; font-size: 12px; }

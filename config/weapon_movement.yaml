@@ -1,0 +1,47 @@
+# Weapon movement data for counter-strafing (Phase 4b, D-073). Game knowledge, versioned like item prices.
+#
+# max_speed: running speed (units/s) while holding the weapon. A shot counts as "accurate speed" when the player's
+# horizontal speed at the shot is at most accurate_fraction x max_speed (CS2 keeps standing accuracy below about a
+# third of the weapon's top speed).
+# verified: false = the value is the long-standing CS value, not yet checked in the current CS2 build. Correct and set
+# verified: true when checked in game (cl_showpos while running with the weapon out).
+# Weapon names are as the shot events report them, without "weapon_".
+
+id: cs2-2026-11
+valid_from: 2023-09-27
+accurate_fraction: 0.34
+weapons:
+  ak47: {max_speed: 215, verified: false}
+  m4a1: {max_speed: 225, verified: false}           # M4A4
+  m4a1_silencer: {max_speed: 225, verified: false}
+  galilar: {max_speed: 215, verified: false}
+  famas: {max_speed: 220, verified: false}
+  aug: {max_speed: 220, verified: false}
+  sg556: {max_speed: 210, verified: false}
+  awp: {max_speed: 200, verified: false}
+  ssg08: {max_speed: 230, verified: false}
+  g3sg1: {max_speed: 215, verified: false}
+  scar20: {max_speed: 215, verified: false}
+  mp9: {max_speed: 240, verified: false}
+  mac10: {max_speed: 240, verified: false}
+  mp7: {max_speed: 220, verified: false}
+  mp5sd: {max_speed: 235, verified: false}
+  ump45: {max_speed: 230, verified: false}
+  p90: {max_speed: 230, verified: false}
+  bizon: {max_speed: 240, verified: false}
+  nova: {max_speed: 220, verified: false}
+  xm1014: {max_speed: 215, verified: false}
+  mag7: {max_speed: 225, verified: false}
+  sawedoff: {max_speed: 210, verified: false}
+  m249: {max_speed: 195, verified: false}
+  negev: {max_speed: 150, verified: false}
+  glock: {max_speed: 240, verified: false}
+  hkp2000: {max_speed: 240, verified: false}
+  usp_silencer: {max_speed: 240, verified: false}
+  p250: {max_speed: 240, verified: false}
+  fiveseven: {max_speed: 240, verified: false}
+  tec9: {max_speed: 240, verified: false}
+  cz75a: {max_speed: 240, verified: false}
+  elite: {max_speed: 240, verified: false}
+  deagle: {max_speed: 230, verified: false}
+  revolver: {max_speed: 220, verified: false}

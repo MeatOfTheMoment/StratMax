@@ -1,0 +1,33 @@
+# Your team (Phase 3, decisions D-013, D-050).
+#
+# StratMax recognises your team in a demo by its players (steamids), not by the team name, because FACEIT scrims
+# show names like "team_Alpha". A side counts as your team when at least `min_roster_players` of the players on
+# that side were on your roster at the match date.
+#
+# The roster history itself lives in StratMax's database, so it can change over time (stand-ins, new players,
+# former players). The `roster_seed` below fills it once, the first time StratMax needs it. After that, change the
+# roster with `stratmax roster set ...` (or menu 16, or Claude's set_roster_entry tool); `stratmax roster export`
+# shows the current history.
+
+team:
+  name: Night Owls
+  # Other names the team appears under in demos (optional; players decide, names only help when players are unknown).
+  aliases: []
+  faceit_team_id: null        # optional, used from Phase 6
+  region: NA
+  current_division: ESEA Main      # decides the "current division" benchmark (Phases 4 and 6)
+  target_division: ESEA Advanced   # decides the "target division" benchmark
+  # Map pool in priority order (D-022).
+  map_pool: [de_nuke, de_mirage, de_ancient, de_anubis, de_cache, de_dust2, de_inferno]
+
+recognition:
+  min_roster_players: 3
+
+# Statuses: active, stand-in, benched, former, trial, prospect. Dates: YYYY-MM-DD; empty = open-ended.
+# Roles (optional): entry, second, support, awp, lurker, anchor, rotator, igl.
+roster_seed:
+  - {steamid: 76561190001000107, name: Alpha,    status: active}
+  - {steamid: 76561190001000782, name: Bravo,     status: active}
+  - {steamid: 76561190001000276, name: Charlie,     status: active}
+  - {steamid: 76561190001000616, name: Delta, status: active}
+  - {steamid: 76561190001000398, name: Echo,      status: active}

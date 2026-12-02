@@ -1,0 +1,379 @@
+# StratMax glossary: what every metric, buy type, zone, sample size and confidence level means.
+# Shown by `stratmax glossary` and (Phase 2) served to AI clients, so everyone reads results the same way.
+# Keep definitions in plain words. Add an entry whenever a new metric is added.
+
+general:
+  round: >-
+    A counted round of the match, as on the scoreboard. Warmup, FACEIT's knife round and rounds voided by a server
+    backup restore are not counted. CS2's demo player counts the knife round, so it shows FACEIT rounds one higher:
+    StratMax shows "round 3 (CS2 round 4)" wherever you'd look a round up in CS2.
+  player_round: One player in one counted round. Most stats are sums over player-rounds.
+  sample_size: >-
+    "n" is how many rounds (or events, for rates) a number rests on. Every result shows it.
+  confidence: >-
+    insufficient / low / medium / high, from n and the thresholds in config/analysis.yaml. "insufficient" means do
+    not draw conclusions; "low" means a hint worth checking. Rates use the number of events (e.g. opening duels),
+    per-round stats the number of rounds, timings the number of rounds with a measured time.
+  scope: >-
+    Which stored matches a result uses. By default every match except benchmark matches, so benchmark (tier)
+    data never mixes into team, opponent or player analysis. A scope like my_team or benchmark:<preset> narrows it.
+  benchmarks: >-
+    Grades are compared with the current division, the target division and tier 1. Until those presets are built
+    (Phases 4 and 6) results say "missing" instead of leaving the comparison out.
+  causes: >-
+    StratMax reports contributing factors with sample sizes, never proven causes.
+
+metrics:
+  kills: Enemy kills. Team kills and suicides do not count.
+  deaths: >-
+    Deaths in counted rounds. Players removed by the server at a backup restore or after the match ended are not
+    deaths (awpy counts the after-match removals, so its totals can be 1 higher).
+  assists: >-
+    Kills where the player is the game's recorded assister, or a teammate whose flashbang was still blinding the
+    victim at the moment of the kill. At most one assist per kill per player.
+  flash_assists: Assists given by a flash (the game's flash-assist mark or a blind still active at the kill).
+  kd: Kills divided by deaths.
+  adr: >-
+    Average damage per round to enemies. Each hit counts at most the victim's remaining health (overkill damage on
+    a 5-hp player counts 5).
+  kast_pct: Share of rounds in which the player got a Kill, an Assist, Survived, or was Traded.
+  headshot_pct: Share of the player's kills that were headshots (n = kills).
+  sm_rating: >-
+    StratMax rating: an approximation of HLTV Rating 2.0 using the community-reconstructed formula
+    (KAST, kills, deaths, assists, ADR, impact). HLTV's own formula is not public, so this is not HLTV's number;
+    compare it only with other SM ratings. Its components are shown next to it.
+  impact: 2.13 x kills per round + 0.42 x assists per round - 0.41 (part of the SM rating).
+  opening_duel: >-
+    The round's first enemy kill. The killer won the opening duel, the victim lost it. Attempts = won + lost;
+    win % uses attempts as n.
+  trade_kill: A kill on an enemy who killed one of the player's teammates within the previous 5.25 seconds.
+  traded_death: A death that a teammate avenged within 5.25 seconds.
+  clutch: >-
+    The player became the last one alive on their side while at least one opponent was alive, before the round was
+    decided. 1vX is the number of opponents alive at that moment. Won if their side won the round.
+  multi_kill_rounds: Rounds with exactly 2, 3, 4, or 5+ kills.
+  utility_damage: Damage to enemies from HE grenades and molotov/incendiary fire, capped like ADR.
+  enemies_flashed: Times an enemy was blinded by the player's flashbang (team and self flashes excluded).
+  blind_seconds_dealt: Total seconds of blindness the player's flashes caused on enemies.
+  time_to_death_s: Median seconds from freeze end to the player's death, over rounds in which they died.
+  round_win_pct: Share of the player's rounds that their team won.
+
+timings:
+  seconds_after_freeze_end: >-
+    All timings count from the moment players can move (freeze end). Reported as the median and the spread
+    between the 25th and 75th percentile, with n = rounds measured.
+  reach_zone: First moment in a round the player stood in that zone (positions read every 0.25 s).
+  first_throw: >-
+    The first grenade of each kind in a round during live play (for a team: thrown by any of its players). Median over
+    the rounds in which one was thrown (n), with thrown_in_share (share of all rounds) and throws_per_round.
+  every_throw: >-
+    All throws of a kind together. Its median says when utility is thrown on the whole, not when the first one goes out.
+  flash_before_first_contact: >-
+    Share of rounds with a first contact in which a flash was thrown before it (for a player: their own flash before
+    their own first contact). Rounds without a flash count as no. It does not say whether the flash helped that fight.
+  first_contact: >-
+    The player's first fight of the round: the first time they dealt or took enemy damage.
+  team_first_contact_rate: Share of rounds in which the player was in their team's first fight of the round.
+
+habits:
+  time_share_by_zone: Share of the player's alive, live-play time spent in each zone.
+  setup_position: >-
+    Where the player stood a set time after freeze end (20 s by default, config/analysis.yaml), as a share of the
+    rounds in which they were still alive then.
+  utility_usage: >-
+    Grenades thrown per round by type (per_round), median throw time (median_seconds) and thrown_from_zones: the
+    zones where the player STOOD when throwing (most common first), not where the grenade landed. Landing spots are
+    not reported yet.
+  tendency: >-
+    Provisional label from the share of rounds in which the player took the opening duel: entry (25 % or more),
+    support (under 12 %), mixed in between. Thresholds will be tuned against benchmarks (Phase 4).
+
+buy_types:
+  note: >-
+    Phase 5 classification (config/buy_types.yaml, D-085), from per-player team averages: equipment = carried into
+    the round plus bought this round (whoever paid), spent = money spent, left = money kept after buying. Checked in
+    the order below; the first that fits wins. The round type of a player-round is their team's buy type. Filters
+    also accept eco (= full_eco or semi_eco) and full (= full_buy).
+  pistol: Round 1 and the first round after halftime (overtime halves are not pistol rounds).
+  bonus: The round right after a won pistol round, for the team that won it.
+  full_buy: Equipment $4,000 or more per player.
+  full_eco: Spent under $400 per player (bought nothing or almost nothing).
+  force: Kept $1,000 or less per player after buying, without reaching a full buy (spent nearly everything).
+  semi_eco: Equipment under $2,000 per player and money kept (pistols, armor, a little utility).
+  half_buy: A real buy (equipment $2,000 to $3,999 per player) while keeping more than $1,000 per player.
+  mixed_buy: >-
+    At least one player bought (equipment $3,000 or more) while at least one saved (spent under $400, kept $2,000
+    or more, without gear from the last round): "some bought, some saved".
+  matchup: Our buy type against the opponent's in the same round, e.g. "force vs full_buy".
+  simple: >-
+    The Phase 1 classification is still available as buy_type_simple: pistol, eco (team equipment at freeze end
+    under $5,000), force ($5,000 to $19,999), full ($20,000 or more), the same thresholds as awpy.
+
+team:
+  my_team: >-
+    The owner's team (config/my_team.yaml). Recognised in a demo by its players: a side is ours when at least 3 of
+    its players were on the roster (active, stand-in, benched or trial) on the match date, whatever team name the
+    demo shows.
+  stand_in: A player on our side in a match who was not "active" on the roster that day (stand-in, trial, benched, former or not on the roster).
+  lineup: >-
+    current = only rounds where everyone on our side is on today's active roster (the default for our team);
+    all = every round. compare_lineups compares rounds with one group of players against rounds with another.
+  other_teams: Teams other than ours are matched by the team name shown in each demo (until FACEIT team data, Phase 6).
+
+team_habits:
+  area: >-
+    A larger part of the map (A, B, mid, ramp, outside, t_side, ct_side) that each zone belongs to, set in the zone
+    file. A draft by StratMax for the owner to check; labelled on the zones picture.
+  setup: >-
+    Where each alive team member stood at setup time (20 s after freeze end). A formation counts players per area,
+    e.g. "A2 ramp1 outside2", and only uses rounds where the whole team was still alive. "zones held" = share of
+    rounds with at least one player in that zone.
+  stack: 3 or more CTs in the A area or the B area at setup time.
+  site_hit: >-
+    For a T round: the bombsite where the bomb was planted; without a plant, the first bombsite two team members stood
+    on; "no hit" otherwise. Hit time = when the second player reached the site (or the plant).
+  site_split: Share of T rounds hitting A, B or neither, overall and by the team's buy type.
+  execute: >-
+    For a site hit: how many team members were on that site within 10 s of the hit, and the grenades the team threw
+    from 15 s before to 2 s after it.
+  after_plant: >-
+    CT rounds with a plant. retake = a CT alive at the plant stood on the planted site or damaged a T afterwards;
+    save = none did and at least one survived; caught = all died after the plant without either; split by how many
+    were alive on each side at the plant.
+
+positioning:
+  duel: >-
+    An exchange of gun or knife damage between two enemies in one round. It starts at the first hit between them and
+    goes on while they keep hitting each other no more than 3 s apart. won/lost = one killed the other; other = one of
+    them was killed by someone else during or right after it; disengaged = no kill. Grenade and fire damage don't
+    start duels.
+  exposed_to: >-
+    How many alive enemies had a clear line of sight to the player when the duel started (static map geometry from
+    awpy; smokes count as spheres that block; doors, wallbangs and sound are not modelled).
+  trade_support: >-
+    Alive teammates within 1200 units who could see the opponent or the spot where the player stood, at the start of
+    the duel. 0 = nobody could have traded.
+  alone: No teammate within 800 units when the duel started.
+  last_alive: >-
+    The player was the last one alive on the team when the duel started. Such duels are counted apart: nobody could
+    trade or support, so they are left out of no_trade_support, alone and the peek_without_trade mistake.
+  crosshair_angle: >-
+    Degrees between where the player was looking and the opponent's chest at the first moment (up to 2 s before the
+    first hit) the two could see each other. Small = the crosshair was already on the opponent.
+  speed_at_first_shot: Horizontal speed (units/s) at the player's first shot of the duel; above 110 counts as moving.
+  best_worst_spots: >-
+    Zones with at least 5 decided duels where the player's duel win rate is above / below their own overall duel win
+    rate on that map. Lost duels list how often each context factor was present - contributing factors, not causes.
+  rounds_played_through: Rounds in which the player stood in that zone at some point, with round win % and survival %.
+
+movement:
+  jump: >-
+    Leaving the ground with an upward push (above 200 u/s within 8 ticks; CS2 jumps reach about 285). Gain = how much
+    higher the player landed. Ladder climbs look the same and are labelled "boost or ladder" in the spots file.
+  jump_spot: >-
+    A place where players regularly jump up onto something they can't walk up to (mapdata/<map>/jumps@<date>.yaml,
+    drafted from the demos and named by the owner). Attempt = a jump from within 80 units of the takeoff, heading the
+    same way, not dropping down. Made = landed at least the spot's height minus 16 units higher. Retry = another try
+    within 3 s after a miss; time lost = from the first try to the one that made it.
+  time_to_position: >-
+    Seconds from freeze end until the player first stood in their usual zone (their most common zone at setup time
+    on that side). Late = more than 5 s after their own median.
+  counter_strafing: >-
+    Speed at each gun shot against 34 % of the weapon's top speed (config/weapon_movement.yaml). Accurate speed =
+    at or below it. Duel results are split by whether the duel's first shot was at accurate speed.
+  peek_style: >-
+    For duels, the player's sideways speed (relative to the opponent) when they first could see each other: holding
+    (under 40 u/s), peek (40-150), wide swing (150 or more), jiggle (sideways direction flipped 2+ times in the second
+    before).
+  sound: >-
+    Loud moment = running faster than 150 u/s with an alive enemy within 1100 units (an approximation; CS2's exact
+    audibility isn't modelled). Followed by being hit = took damage or died within 5 s.
+  route_ratio: >-
+    Distance walked from the freeze-end spot to the usual zone, divided by the shortest route on the map's navigation
+    mesh (pulled straight with line of sight). About 1.0 = direct; above 1.5 = a long way round.
+  predictability: >-
+    How often the player sets up in the same zone, how many enemy smokes/fires land within 350 units of that spot in
+    the first 40 s (first vs second half), and duel results there (first vs second half).
+  movement_grades: Grades 0-100 come with the tier presets (Phase 4c); until then the report shows the raw results.
+
+benchmarks:
+  preset: >-
+    A named benchmark dataset (config/presets/<id>.yaml): tier 1 (HLTV demos downloaded by hand) and ESEA divisions by
+    region (filled from FACEIT in Phase 6, or by hand). Its matches are the ones tagged benchmark:<id> that pass its
+    rules (max age, patch cutoff, team list, at most N newest maps per team per map). Benchmark matches never feed a
+    player's or team's own numbers.
+  references: >-
+    current division and target division come from config/my_team.yaml (ESEA Main -> ESEA Advanced, NA); tier 1 is
+    the tier1 preset. A reference without matches says "missing" and why.
+  grade: >-
+    0-100 = the share of the benchmark's players (or teams) this result beats, ties counting half; for KPIs where
+    lower is better (deaths per round) it is turned around. 50 = the benchmark's median.
+  thin: >-
+    A reference with fewer than 10 players/teams or 5 matches. Shown, but never written as "above/below".
+  want_list: >-
+    A preset's targets (teams, maps, recent maps per team per map) and HLTV match pages to download by hand.
+    StratMax never opens HLTV; demos that arrive are matched by the team names inside them, tagged and ticked off.
+  refresh: >-
+    Per preset: matches counted, new since the last refresh, ageing out soon, archived (stored but outside the
+    rules, never deleted) and maps still missing.
+  gap_report: >-
+    The KPIs where a player or team has the lowest grades against the target division, where both sides have at
+    least "low" confidence, with the distance to the target's median.
+
+mistake_log:
+  moment: >-
+    A flagged moment worth watching back (not a verdict): match, round, tick, player, type, explanation and the CS2
+    console commands. Rebuilt from the stored data each time, so it follows the current definitions.
+  missed_jump: A jump at a known jump spot that didn't make it up (D-072).
+  peek_without_trade: A lost duel the player moved into (sideways 40+ u/s), with no teammate within 800 units and nobody able to trade, while teammates were still alive.
+  shot_while_moving: A lost duel whose first shot was fired above 34 % of the weapon's top speed.
+  late_to_position: CT, round lost, reached the usual spot more than 5 s (and less than 30 s) after the usual time.
+  failed_buy: >-
+    A lost buy round that hurt (economy.failed_buy kinds weaker_opponent and broke_economy), flagged for every player
+    of the team who died in it, at their death.
+  late_rotation: >-
+    After a plant, a CT who was in another area and still alive 20 s later hadn't reached the planted site by then
+    (players who never went and survived saved; that isn't flagged).
+  cs2_commands: >-
+    Menu 4.5 / stratmax mistakes export MATCH copies the match into CS2's folder and writes cfg\stratmax.cfg. In the CS2
+    console: playdemo stratmax/<match>, then exec stratmax (lists the moments), then sm1, sm2, ... to jump to each
+    (5 s before it; demo_gototick under the hood).
+
+notes:
+  team_note: >-
+    The owner's private coaching observation about one of their players (vision, mental, role, comms, hardware,
+    other). Never a medical or psychological diagnosis. vision and mental notes only for players on the roster;
+    prospects and former players get gameplay notes; no notes about opponents.
+  share_with_ai: >-
+    Whether an AI client may see the note (default yes). Notes marked private or not shared are never sent to an AI
+    client, and neither are personal notes of players who have left the roster.
+  colorblind_type: >-
+    Optional detail on a vision note (protanopia, protanomaly, deuteranopia, deuteranomaly, tritanopia, tritanomaly,
+    achromatopsia, other). Advice for that player should never rely on colours.
+
+pressure:
+  report: >-
+    A player's rounds in a tense situation against the same player's other rounds. Observed behaviour with sample
+    sizes, never a cause. A difference is written as an observation only when it is big enough (config/analysis.yaml)
+    and both sides have at least "low" confidence.
+  after_2_losses: Rounds right after the team lost exactly the 2 rounds before.
+  after_3plus_losses: Rounds right after the team lost 3 or more rounds in a row (streaks run across halftime).
+  match_point: >-
+    ours = one more round win ends the match for us; theirs = for the opponent. Regulation is first to 13 (24 rounds);
+    each overtime is first to 4 of 6 rounds.
+  after_failed_buy: >-
+    Rounds right after a failed buy (economy.failed_buy) in the same regulation half or overtime half (money resets
+    at each).
+  clutch: Only the clutch result (played, won) is reported; clutch rounds don't compare fairly with other rounds.
+  after_teammate_death: >-
+    The player's fights (enemy kills = won, deaths to an enemy = lost) after the first teammate died that round,
+    against fights before. Fights after a death are often outnumbered, so a lower rate is normal.
+  usual_setup_share: >-
+    Share of rounds in which the player stood in their usual setup zone (their most common one for that side) at the
+    setup time (20 s after freeze end).
+
+vision:
+  fights_by_zone: >-
+    Fight win rate by the zone where the player stood (nearest earlier 0.25 s position sample), with the number of
+    rounds and fights_in: each fight's match, round, side, opponent, result and seconds after freeze end.
+  low_contrast_spots: >-
+    Places where players are hard to see against the background, marked by the owner in
+    mapdata/<map>/low_contrast.yaml. StratMax does not guess them; until marked, the result says "missing".
+
+zones:
+  zone: >-
+    A named area of the map. From mapdata/<map>/zones@<date>.yaml: drawn outlines (with a height range, for
+    multi-level maps like Nuke) first, otherwise the game's own place name for that spot (written out by the zone
+    file, or kept as the game reports it when the file doesn't list it). Maps without a zone file use the game's place
+    names directly. Nuke and Ancient have zone files; Mirage gets one from its first stored demo.
+  zone_source: polygon (drawn outline), place (zone file's place table), game_place (no zone file), unknown.
+
+economy:
+  money_start: Money when the round starts (before buying).
+  money_spent: Money spent in the round (after refunds).
+  round_end_payment: Money received when the round ended (win reward or loss bonus, plus a kill on that tick).
+  post_round_payment: >-
+    Money received after the round ended. On the test demos every CT got 50 per Terrorist that died that round,
+    about 6.7 s after the end.
+  spend_explained: Money spent equals the sum of the purchases StratMax rebuilt for that player-round.
+  money_checks: >-
+    Every money change of every player-round checked against the match's economy rules (D-084): start_money,
+    kill_rewards (kills by weapon and the plant reward), win_reward, loss_bonus (exact level), t_survivors_no_bonus,
+    ct_post_round_payment, spend_explained. A round whose checks all pass is "fully explained".
+  loss_bonus_level: >-
+    1 to 5 (1400 to 3400). A loss right after a loss pays one level more; otherwise the level of the last loss minus
+    the rounds won since then (at least 1). Every half and overtime half starts as if just lost at level 1.
+  decision: >-
+    A round where the team had a real choice about money (D-086): after_pistol_loss (the round after a lost pistol),
+    short_money (money plus carried equipment under $4,000 per player, keyed by the loss-bonus level), bonus (the
+    pistol winner's next round, outcomes only). choice = save (full_eco or semi_eco) or buy (force, half_buy,
+    full_buy).
+  other_choice: >-
+    The other choice simulated one round ahead with the match's rules: instead of buying, saving keeps the money and
+    adds the loss bonus; instead of saving, forcing keeps about $500 and adds the loss bonus (if lost) or the win
+    reward (if won). It is the money we'd likely have had, not a claim the round would have gone differently.
+  opponent_gear_destroyed: Equipment value (carried plus bought) of the opponents who died that round.
+  opponent_forced_into_weak_buy: The opponent full-bought this round and could not full buy the next one.
+  failed_buy: >-
+    A lost round in which the team bought (force, half_buy or full_buy). kind: weaker_opponent (lost a full buy to an
+    eco, semi-eco or force, or a force/half-buy to an eco), broke_economy (a lost force or half-buy, the next round
+    was not a full buy, and saving would likely have allowed one), lost_buy (any other lost buy round).
+  loadout: >-
+    What a player played the round with after buying: primary weapon (the last one bought, else carried into the
+    round, else dropped by a teammate during the buy time; "pistol only" without one) + armor (helmet, vest, no
+    armor). Grenades bought are reported per round.
+  economy_level: low = pistol, bonus, full_eco, semi_eco, force and half_buy rounds; high = full_buy rounds.
+  damage_per_1000: Damage dealt per $1,000 the player spent (a weapon received from a teammate cost them nothing).
+  weapons_saved: Lost rounds the player survived while holding a primary weapon.
+  best_worst_loadout: Highest and lowest damage per round among loadouts with at least 5 rounds (same economy level).
+  drops: >-
+    A primary or non-default pistol owned by one player and picked up by a teammate during the buy time (who paid
+    vs who used); each round, giver, receiver and weapon counted once.
+  save_quality: Money kept per player in eco rounds, and equipment still held by survivors of lost buy rounds.
+  after_plant_CT: >-
+    CT rounds with a plant: retake (someone damaged a Terrorist after the plant), save (nobody did and someone
+    survived), caught (everyone died without either), nobody_alive; with the equipment kept and the next buy.
+
+prospects:
+  watchlist: >-
+    Players the user is considering. They are found by steamid in every stored match; watching tags nothing, except
+    that a new import in which they play on the user's team is marked trial. Reason, role and slot are gameplay only.
+  context: >-
+    Where a watched player appeared: with_us or against_us (the user's team played), benchmark (a benchmark demo) or
+    elsewhere.
+  shared_history: >-
+    Rounds in which the player was on the same team as one of the user's current (active) players. Without such rounds
+    demos say nothing about how they play together.
+  player_traded_mate: >-
+    Share of the teammate's deaths, while the player was alive, whose killer the player killed within the trade window.
+    mate_traded_player is the other way round.
+  spacing: >-
+    Distance between the two while both were alive in live play (sampled every 0.5 s): the median, and the share of
+    time within trade range. Line of sight is not checked.
+  team_flashes: How often one of the two blinded the other for at least 1 second.
+
+fit_report:
+  no_score: There is no overall fit score on purpose. Read each part with its n and confidence.
+  role_labels: >-
+    Provisional labels from thresholds in config/analysis.yaml (fit): entry, second, support, awp, lurker (T), anchor
+    and rotator (CT). A player can have several or none; the numbers behind each label are shown.
+  overlap: >-
+    How much two players' setup zones (20 s after freeze end) overlap on one map and side: the sum of the smaller share
+    per zone. 0 = never the same zone, 1 = always.
+  open_spots: Zones the prospect sets up in often and none of the others in the lineup does.
+  well_armed_in_team_saves: >-
+    Share of the team's eco rounds in which the player held equipment worth a full buy share (buy_types.yaml,
+    player_bought_from).
+  level: >-
+    Where the rounds come from (division or unknown). Numbers from different levels are never converted into each
+    other, because inside a division every kill is also a death. Grades use only non-benchmark matches.
+  different_from_lineup: Values outside everything the lineup shows, with at least three players compared.
+
+trial_report:
+  trial_match: >-
+    A match a watched player played on the user's team that is marked trial (scope tag or match type). New imports are
+    tagged automatically; older ones only by the user.
+  usual_lineup: Rounds with only the user's current (active) players, on the maps of the trial.
+  fit_report_check: >-
+    The fit report without the trial matches, next to the same numbers from the trial alone. A change is only called
+    one when it passes the observation thresholds and neither side is thin.

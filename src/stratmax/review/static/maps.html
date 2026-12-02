@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StratMax heatmaps and overlay</title>
+<link rel="icon" href="/static/stratmax.png">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/review.css">
+<link rel="stylesheet" href="/static/maps.css">
+<meta name="stratmax-token" content="__TOKEN__">
+</head>
+<body>
+<header>
+  <strong>StratMax</strong>
+  <nav><a href="/replay">Replay</a> <b>Heatmaps &amp; overlay</b> <a href="/playbook">Strat board</a> <a href="/editor">Map editor</a></nav>
+  <div class="tabs" role="tablist" aria-label="View">
+    <button data-mode="heatmap" class="on" role="tab">Heatmap</button>
+    <button data-mode="overlay" role="tab">Round overlay</button>
+    <button data-mode="search" role="tab">Situation search</button>
+  </div>
+  <span id="status" class="muted"></span>
+  <div id="levelbox" class="floorbtns" role="group" aria-label="Floor shown on the map" hidden>
+    <button data-level="upper" class="on" title="Show the upper floor (U)">Upper floor</button>
+    <button data-level="lower" title="Show the lower floor (L)">Lower floor</button>
+  </div>
+</header>
+<main class="maps">
+  <aside id="filters">
+    <form id="form" autocomplete="off">
+      <h2>Whose rounds</h2>
+      <label>Map <select name="map" id="f-map"></select></label>
+      <div class="who">
+        <label><input type="radio" name="who" value="team" checked> Team</label>
+        <label><input type="radio" name="who" value="player"> Player</label>
+      </div>
+      <label id="teambox">Team <input name="team" id="f-team" list="teamlist" placeholder="my team"></label>
+      <label id="playerbox" hidden>Player <input name="player" id="f-player" list="playerlist" placeholder="name or steamid"></label>
+      <datalist id="teamlist"></datalist><datalist id="playerlist"></datalist>
+
+      <h2>Which rounds</h2>
+      <label>Side <select name="side"><option value="">both</option><option>T</option><option>CT</option></select></label>
+      <label>Team's buy <select name="buy" id="f-buy"><option value="">any</option></select></label>
+      <label>Opponent's buy <select name="their_buy" id="f-their_buy"><option value="">any</option></select></label>
+      <label>Score <select name="score" id="f-score"></select></label>
+      <label>Opponent <input name="opponent" list="teamlist" placeholder="any (name as in the demo)"></label>
+      <label title="Only rounds where all of these played for the team">Lineup <input name="lineup" list="playerlist" placeholder="players, comma-separated"></label>
+
+      <h2>Which matches</h2>
+      <label>Scope <select name="scope" id="f-scope"></select></label>
+      <label>Match type <select name="match_type" id="f-match_type"><option value="">any</option></select></label>
+      <div class="pair">
+        <label>From <input type="date" name="from"></label>
+        <label>To <input type="date" name="to"></label>
+      </div>
+
+      <div data-for="heatmap">
+        <h2>Heatmap</h2>
+        <label>Show <select name="kind" id="f-kind"></select></label>
+        <div class="pair" title="Positions and holding only: seconds after freeze end">
+          <label>From s <input type="number" name="from_s" min="0" step="1" placeholder="0"></label>
+          <label>To s <input type="number" name="to_s" min="0" step="1" placeholder="end"></label>
+        </div>
+      </div>
+      <div data-for="overlay" hidden>
+        <h2>Overlay</h2>
+        <label>Time from <select name="align" id="f-align"></select></label>
+        <label>Rounds at most <input type="number" name="max_rounds" min="1" max="30" placeholder="30"></label>
+      </div>
+      <div data-for="search" hidden>
+        <h2>Situation</h2>
+        <label title="How far a real player, smoke or molotov may be from your sketch (units; a smoke is about 145 wide)">Within <input type="number" name="s_tolerance" min="50" max="2000" step="25" value="300"></label>
+        <label>When <select name="s_phase"><option value="any">any time</option><option value="pre_plant">before the plant</option><option value="post_plant">after the plant</option></select></label>
+        <div class="pair">
+          <label>From s <input type="number" name="s_from" min="0" step="1" placeholder="0" title="seconds after freeze end"></label>
+          <label>To s <input type="number" name="s_to" min="0" step="1" placeholder="end"></label>
+        </div>
+        <label>Bomb planted at <select name="s_site"><option value="">either site or none</option><option>A</option><option>B</option></select></label>
+        <div class="pair">
+          <label>Team alive, least <input type="number" name="s_ao_min" min="0" max="5" value="0"></label>
+          <label>most <input type="number" name="s_ao_max" min="0" max="5" value="5"></label>
+        </div>
+        <div class="pair">
+          <label>Opponents alive, least <input type="number" name="s_at_min" min="0" max="5" value="0"></label>
+          <label>most <input type="number" name="s_at_max" min="0" max="5" value="5"></label>
+        </div>
+      </div>
+      <button type="submit" class="primary">Show</button>
+    </form>
+    <h2>Save as a playlist</h2>
+    <div id="savepl">
+      <label>Name <input id="plname" maxlength="80" placeholder="e.g. Nuke CT rounds when behind"></label>
+      <p class="muted small">Every round these filters pick (newest last, at most 200), or only the flagged moments of
+        these kinds in them (5 s before to 5 s after each):</p>
+      <div id="pltypes"></div>
+      <button id="plsave">Save playlist</button>
+      <p id="plmsg" class="muted small"></p>
+    </div>
+  </aside>
+  <section id="stage">
+    <div id="view">
+      <canvas id="map" width="1024" height="1024"></canvas>
+      <div id="tip" hidden></div>
+    </div>
+    <div id="controls" data-for="heatmap">
+      <label>Smoothing <input type="range" id="smooth" min="0" max="4" step="0.5" value="1.5"></label>
+      <label>Strength <input type="range" id="gain" min="0.3" max="3" step="0.1" value="1"></label>
+      <label><input type="checkbox" id="dots" checked> Dots (kills and deaths)</label>
+      <span class="legendbar" aria-hidden="true"></span><span id="scale" class="muted"></span>
+    </div>
+    <div id="scontrols" data-for="search" hidden>
+      <span class="muted">Sketch:</span>
+      <button data-mark="ours" class="on" title="One of the team's players (up to 5)">Team player</button>
+      <button data-mark="theirs" title="An opponent (up to 5)">Opponent</button>
+      <button data-mark="smokes" title="A smoke that is burning there">Smoke</button>
+      <button data-mark="fires" title="A molotov that is burning there">Molotov</button>
+      <button id="sclear" title="Remove every marker">Clear</button>
+      <span class="muted small">Click the map to place, right-click a marker to remove it, then Show.</span>
+    </div>
+    <div id="ocontrols" data-for="overlay" hidden>
+      <button id="play" title="Play / pause (space)">Play</button>
+      <select id="speed" aria-label="Speed">
+        <option value="0.5">0.5x</option><option value="1" selected>1x</option>
+        <option value="2">2x</option><option value="4">4x</option>
+      </select>
+      <input id="slider" type="range" min="0" max="0" value="0" step="0.1" aria-label="Time">
+      <span id="clock">-</span>
+      <label><input type="checkbox" id="trails" checked> Trails</label>
+      <label><input type="checkbox" id="theirs" checked> Opponents</label>
+    </div>
+  </section>
+  <aside id="side">
+    <h2>Sample</h2>
+    <div id="sample" class="muted">Pick a map and press Show.</div>
+    <ul id="notes"></ul>
+    <div data-for="overlay" hidden>
+      <h2>Rounds drawn</h2>
+      <p class="muted small">Circles: the team's players, squares: opponents. Each round has its own shade.
+        Hover a round to pick it out; click a dot or a round to open it in the replay.</p>
+      <ol id="rlist"></ol>
+    </div>
+    <div data-for="search" hidden>
+      <h2>Rounds that looked like it</h2>
+      <p class="muted small">Each at its closest moment; click one to watch it from 3 s before.</p>
+      <ol id="slist"></ol>
+    </div>
+    <div data-for="heatmap">
+      <h2>Matches</h2>
+      <ol id="mlist"></ol>
+    </div>
+  </aside>
+</main>
+<script src="/static/maps.js"></script>
+<script src="/static/alive.js"></script>
+<script src="/static/shell.js"></script>
+</body>
+</html>

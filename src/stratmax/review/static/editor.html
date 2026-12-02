@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StratMax map editor</title>
+<link rel="icon" href="/static/stratmax.png">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/review.css">
+<link rel="stylesheet" href="/static/editor.css">
+</head>
+<body data-token="__TOKEN__">
+<header>
+  <strong>StratMax</strong>
+  <nav><a href="/replay">Replay</a> <a href="/maps">Heatmaps &amp; overlay</a> <a href="/playbook">Strat board</a> <b>Map editor</b></nav>
+  <select id="map" aria-label="Map"></select>
+  <div id="modes" role="tablist">
+    <button data-mode="zones" class="on">Zones</button>
+    <button data-mode="jumps">Jump spots</button>
+    <button data-mode="low">Low contrast</button>
+  </div>
+  <div id="levelbox" class="floorbtns" role="group" aria-label="Floor shown on the map" hidden>
+    <button data-level="upper" class="on" title="Show the upper floor (U)">Upper floor</button>
+    <button data-level="lower" title="Show the lower floor (L)">Lower floor</button>
+  </div>
+  <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+  <button id="save" class="primary" disabled>Save changes</button>
+  <span id="status" class="muted"></span>
+</header>
+<main class="editor">
+  <section id="stage">
+    <div id="hint" class="muted"></div>
+    <div id="view">
+      <canvas id="map-canvas" width="1024" height="1024"></canvas>
+    </div>
+  </section>
+  <aside id="side">
+    <div id="panel"></div>
+  </aside>
+</main>
+<div id="dialog" hidden></div>
+<script src="/static/editor.js"></script>
+<script src="/static/alive.js"></script>
+<script src="/static/shell.js"></script>
+</body>
+</html>

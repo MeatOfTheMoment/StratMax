@@ -1,0 +1,61 @@
+# --- Secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Runtime data (demos, database, Parquet, caches, logs) ---
+data/
+# Team notes are sensitive: never commit, even if data/ is un-ignored later
+data/private/
+
+# --- Demo files and archives (large, untrusted) ---
+*.dem
+*.dem.*
+*.rar
+*.zip
+*.7z
+*.gz
+*.bz2
+*.xz
+*.zst
+tests/integration/demos/
+
+# --- Python / tooling ---
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- local workspace records (not part of the project) ---
+craft.json
+feed.json
+questions.json
+usage.json
+build-activity.log
+build-activity.old.log
+assets.json
+transcript.json
+extract-transcript.json
+agent-session.jsonl
+inbox/
+checks/
+capture/
+reference/
+attachments/
+investigation.cany/
+pinned/
+
+.claude/settings.local.json

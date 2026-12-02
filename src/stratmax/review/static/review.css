@@ -1,0 +1,60 @@
+:root {
+  --bg: #16181c; --panel: #1f2228; --line: #343943; --text: #e6e6e6; --muted: #9aa0aa;
+  --t: #eca028; --ct: #3caae6; --mark: #e05a5a; --accent: #6fb3ff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
+header { display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+select, button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 8px; font: inherit; }
+button { cursor: pointer; }
+header nav a { color: var(--accent); text-decoration: none; margin-left: 6px; }
+main { display: grid; grid-template-columns: 210px minmax(0, 1fr) 300px; height: calc(100vh - 45px); }
+aside { overflow: auto; padding: 8px 12px; border-right: 1px solid var(--line); }
+#side { border-right: 0; border-left: 1px solid var(--line); }
+h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 12px 0 6px; }
+ol { margin: 0; padding-left: 0; list-style: none; }
+#rounds li { padding: 3px 6px; border-radius: 4px; cursor: pointer; display: flex; gap: 6px; align-items: center; }
+#rounds li:hover { background: var(--panel); }
+#rounds li.on { background: #2b3340; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.T { color: var(--t); } .CT { color: var(--ct); } .muted { color: var(--muted); }
+#stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 12px; overflow: hidden; }
+#view { flex: 1; min-height: 0; position: relative; }
+canvas { position: absolute; inset: 0; margin: auto; height: 100%; width: auto; max-width: 100%; max-height: 100%; aspect-ratio: 1; background: #101215; }
+#controls { display: flex; gap: 10px; align-items: center; padding-top: 8px; }
+#scrub { position: relative; flex: 1; }
+#slider { width: 100%; }
+#marks { position: absolute; left: 0; right: 0; top: -6px; height: 6px; pointer-events: none; }
+#marks i { position: absolute; width: 3px; height: 8px; background: var(--mark); border-radius: 1px; }
+#marks i.kill { background: #ccc; height: 5px; top: 3px; }
+#clock { width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
+.pl { padding: 3px 0 5px; border-bottom: 1px solid var(--line); }
+.pl.dead { opacity: .4; }
+.plhead { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.hpbox { margin-left: auto; font-variant-numeric: tabular-nums; }
+.loadout { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.chip { font-size: 11px; padding: 0 5px; border-radius: 3px; background: #2a2f37; color: var(--muted); border: 1px solid transparent; }
+.chip.on { background: #f2f2f2; color: #111; font-weight: 600; border-color: #fff; }
+.gear { font-size: 11px; align-self: center; }
+#feed { position: absolute; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; pointer-events: none; }
+.feedrow { display: inline-flex; align-items: center; gap: 3px; background: rgba(10, 12, 15, .78); padding: 2px 7px; border-radius: 3px; white-space: nowrap; }
+#events .feedrow { background: transparent; padding: 0; white-space: normal; flex-wrap: wrap; }
+.feedrow .weapon { color: #e9e9e9; font-size: 12px; letter-spacing: .02em; margin: 0 2px; }
+.feedrow .plus { color: var(--muted); }
+.ico { width: 15px; height: 15px; color: #e9e9e9; flex: none; }
+#events li, #mistakes li { padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+#events li:hover, #mistakes li:hover { background: var(--panel); }
+#events li.past { opacity: .5; }
+/* Upper floor / Lower floor: two buttons on the top bar, the shown floor lit */
+.floorbtns { display: flex; flex: none; }
+#match { min-width: 0; flex: 0 1 auto; }
+#matchinfo { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floorbtns[hidden] { display: none; }
+.floorbtns button { border-radius: 0; padding: 5px 14px; font-weight: 600; white-space: nowrap; }
+.floorbtns button:first-child { border-radius: 4px 0 0 4px; }
+.floorbtns button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+.floorbtns button.on { background: #2d4a6b; border-color: var(--accent); color: #fff; box-shadow: inset 0 -3px 0 var(--accent); }
+/* the bomb carrier in the players list */
+.pl.bomb { background: rgba(255, 43, 43, .12); box-shadow: inset 3px 0 0 #ff2b2b; padding-left: 6px; }
+.c4tag { background: #ff2b2b; color: #fff; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 3px; }
+.hp { display: inline-block; height: 6px; background: #5cc35c; border-radius: 2px; vertical-align: middle; }

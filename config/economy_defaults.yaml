@@ -1,0 +1,78 @@
+# CS2 economy rules used when a demo does not record them (decision D-009, D-024).
+# Demos only record some economy settings, so StratMax resolves the rules in this order:
+#   1. the entry below whose valid_from date is the latest one on or before the match date,
+#   2. overridden by any economy setting the demo itself records (the `convar` named next to a value),
+#   3. checked against the money every player actually received (results in the economy_checks table).
+# The resolved rules are stored per match (economy_rulesets table, D-084). After changing this file,
+# `stratmax economy recheck` re-runs the money checks on every stored match (no re-ingest needed).
+#
+# "verified" says how a value was confirmed:
+#   observed = seen in the real test demos (FACEIT, HLTV and scrim, game build 10955, Nov 2026)
+#   unverified = believed default, not yet seen in a demo; checks treat it as a guess
+#
+# Add a new entry (do not edit old ones) when Valve changes the economy.
+
+rulesets:
+  - id: cs2-2026-11
+    valid_from: 2023-09-27
+    note: First ruleset, built from the Phase 0/1 test demos; loss-bonus rule and kill rewards measured in Phase 5.
+    match:
+      start_money: {value: 800, verified: observed, convar: mp_startmoney}
+      # Every player gets this at the start of each overtime half (seen in the 3 overtime matches).
+      overtime_start_money: {value: 12500, verified: observed, convar: mp_overtime_startmoney, note: "FACEIT and BLAST servers both set 12500"}
+      max_money: {value: 16000, verified: observed, convar: mp_maxmoney, note: "players capped at 16000 in the stored matches"}
+      starting_losses: {value: 1, verified: observed, convar: mp_starting_losses}
+      # Overtime halves are half of this (3 rounds); every overtime half starts with the overtime money and a
+      # fresh loss bonus, like a regulation half (seen in the 3 overtime matches at rounds 25 and 28).
+      overtime_max_rounds: {value: 6, verified: observed, convar: mp_overtime_maxrounds}
+    round_win:
+      # Paid to every player on the winning side at the round-end tick.
+      elimination: {value: 3250, verified: observed, convar: cash_team_elimination_bomb_map}
+      time_expired_ct: {value: 3250, verified: observed, convar: cash_team_win_by_time_running_out_bomb}
+      bomb_exploded_t: {value: 3500, verified: observed, convar: cash_team_terrorist_win_bomb}
+      bomb_defused_ct: {value: 3500, verified: observed, convar: cash_team_win_by_defusing_bomb}
+    round_loss:
+      # Loss bonus ladder, level 1 to 5. When a demo records cash_team_loser_bonus (first step) or
+      # cash_team_loser_bonus_consecutive_rounds (step size), the ladder is rebuilt from them.
+      ladder: {value: [1400, 1900, 2400, 2900, 3400], verified: observed, convar: [cash_team_loser_bonus, cash_team_loser_bonus_consecutive_rounds]}
+      # Which level a loss pays (D-084; fits all 166 losses in the 7 stored matches, Nov 2026):
+      #   - a loss right after a loss pays one level more than that loss (at most the top level);
+      #   - otherwise it pays the level of the team's last loss minus the rounds won since then (at least level 1);
+      #   - every half and every overtime half starts as if the team had just lost at level `starting_losses`,
+      #     so a first-round loss pays level 2 (1900) and a loss after one won round pays level 1 (1400).
+      level_rule: {value: up_one_after_loss_down_one_per_win, verified: observed}
+      # Extra paid to each Terrorist when the side loses after planting the bomb.
+      planted_bomb_bonus_t: {value: 600, verified: observed, convar: cash_team_planted_bomb_but_defused}
+      # Terrorists still alive when the round time runs out get no loss bonus.
+      t_survivors_at_time_expiry: {value: 0, verified: observed}
+    post_round:
+      # Seen in all three test demos: about 6.7 s after the round ends, every CT player receives this amount
+      # for each Terrorist that died in the round (win or loss). The game's name for it is unknown.
+      ct_per_t_death: {value: 50, verified: observed}
+    player:
+      kill_default: {value: 300, verified: observed, convar: cash_player_killed_enemy_default}
+      # Paid to the planter during the round. The defuser's 300 arrives on the round-end tick, with the win reward.
+      bomb_plant: {value: 300, verified: observed, convar: cash_player_bomb_planted}
+      bomb_defuse: {value: 300, verified: observed, convar: cash_player_bomb_defused}
+      # Both team kills in the stored matches cost the killer nothing (CS2 competitive; seen twice, Nov 2026).
+      teamkill: {value: 0, verified: observed, convar: cash_player_killed_teammate}
+    # Kill rewards by weapon, paid at the kill. Weapons not listed pay player.kill_default.
+    # Checked on 1,660 player-rounds (Nov 2026): the in-round income of 1,627 is exactly these rewards plus the
+    # plant reward; the other 33 are first rounds of overtime halves, where the overtime money arrives in the round.
+    # observed = kills with that weapon were part of the check; unverified = the believed CS2 value.
+    kill_rewards:
+      awp:       {value: 100,  verified: observed}
+      cz75a:     {value: 100,  verified: unverified}
+      mac10:     {value: 600,  verified: observed}
+      mp9:       {value: 600,  verified: observed}
+      mp7:       {value: 600,  verified: observed}
+      mp5sd:     {value: 600,  verified: unverified}
+      ump45:     {value: 600,  verified: unverified}
+      bizon:     {value: 600,  verified: unverified}
+      p90:       {value: 300,  verified: unverified}
+      nova:      {value: 900,  verified: unverified}
+      sawedoff:  {value: 900,  verified: unverified}
+      mag7:      {value: 900,  verified: unverified}
+      xm1014:    {value: 600,  verified: unverified}
+      knife:     {value: 1500, verified: observed, note: "every knife skin (knife_*, bayonet)"}
+      taser:     {value: 0,    verified: unverified}

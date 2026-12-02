@@ -1,0 +1,75 @@
+# StratMax main settings.
+# Paths may be absolute (C:\...), relative to the project folder, or start with ~ (your Windows user folder).
+# Environment variables like %USERPROFILE% are expanded too.
+
+# Where StratMax keeps its database, stored demos, Parquet tables, caches, logs and private notes.
+# Keep this folder out of OneDrive/Dropbox sync: data\private holds sensitive team notes.
+data_dir: data
+
+inbox:
+  # Folders StratMax watches for new demos and archives. Files are copied into data\ before parsing;
+  # the originals here are left alone unless after_ingest is "delete".
+  paths:
+    - ~/Downloads/cs2-demos
+  # How often `stratmax watch` looks for new files (seconds).
+  poll_seconds: 30
+  # A file is only taken once its size and modification time have not changed for this many seconds,
+  # so half-finished downloads are never read.
+  stable_seconds: 5
+  # keep = leave the inbox file where it is after a successful ingest; delete = remove it.
+  after_ingest: keep
+  # Scopes and match type given to demos that arrive through the inbox (change them later with
+  # `stratmax scope add` / `stratmax match-type set`). Scopes: my_team, opponent, prospect, trial, benchmark.
+  # Match types: official, scrim, pug, practice, trial, unknown.
+  default_scopes: []
+  default_match_type: unknown
+  # Benchmark demos go in their own folders, never next to your team's demos: inside each inbox folder, StratMax
+  # makes <benchmark_folder>\<preset id> for every preset in config\presets (e.g. benchmarks\esea-advanced-na,
+  # benchmarks\tier1). A demo dropped there is tagged benchmark:<preset id>; if it turns out to be your own team's
+  # match, the tag is taken off again. Each preset folder has a folder per map of your pool (my_team.yaml), only for
+  # sorting: the map inside the demo is what counts. Menu 1.4 / `stratmax inbox` shows the folders.
+  benchmark_folder: benchmarks
+
+extraction:
+  # Archives (.zip, .rar, .7z) and compressed files (.gz, .bz2, .xz, .zst) are unpacked into a fresh temporary
+  # folder. These limits stop malicious or broken archives from filling the disk.
+  max_total_bytes: 8589934592   # 8 GB of unpacked data per archive
+  max_entries: 64               # files per archive
+  max_nesting: 1                # an archive inside a compressed file (e.g. .zip.gz) is unpacked one level deep
+  # Program used to read .rar files. "auto" = Windows' built-in tar.exe (C:\Windows\System32\tar.exe).
+  # Or give a full path to bsdtar/tar.exe.
+  rar_tool: auto
+
+storage:
+  # Original demos are always kept, compressed with zstd (decision D-021).
+  # Level 9 with 4 threads took ~2 s per demo and saved ~32 % in testing.
+  zstd_level: 9
+  zstd_workers: 4
+  # How long a command waits for the database while another StratMax program is writing (seconds).
+  lock_timeout_seconds: 10
+
+ingest:
+  # Spacing of the stored position samples (seconds). Full-tick data is stored as well.
+  snapshot_seconds: 0.5
+  # Player input history (sub-tick input samples) is stored only in windows of this many seconds around
+  # shots, damage and deaths, because it is the one field that grows fast.
+  input_history_window_seconds: 1.0
+  # Share of ticks with input data from which a player-round counts as having good input coverage.
+  input_coverage_good: 0.8
+
+# DEBUG, INFO, WARNING or ERROR. Logs go to data\logs\ and never contain secrets or team-note text.
+cs2:
+  # Mistake log (Phase 4c): `stratmax mistakes export MATCH` copies a playable (uncompressed) demo here so CS2 can
+  # open it with `playdemo stratmax/<match>`. "auto" = the CS2 game folder in the default Steam library
+  # (...\steamapps\common\Counter-Strike Global Offensive\game\csgo); or give a full path to that csgo folder.
+  demo_folder: auto
+  # The console commands jump this many seconds before each flagged moment.
+  seconds_before: 5
+
+updates:
+  # Installed copies only (a source folder updates with git): once a day StratMax asks GitHub's public releases page
+  # of this repository whether a newer version exists, and shows a banner; nothing installs without your OK.
+  repo: "MeatOfTheMoment/StratMax"        # "owner/name" of the public StratMax repository; empty = no checks
+  check: true     # false = never check
+
+log_level: INFO

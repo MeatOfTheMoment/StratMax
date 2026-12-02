@@ -1,0 +1,10 @@
+# Low-contrast spots on Nuke: places where players are hard to see against the background (for example for a
+# colourblind teammate). Used by the vision check (Phase 3b, D-059) to compare a player's fights there with their
+# fights elsewhere. Marked by the owner; StratMax does not guess these.
+#
+# Each entry names a zone id or zone name from zones@<date>.yaml (see `stratmax zones picture nuke` / docs/maps/de_nuke-zones.png):
+#   - zone: outside_red        # zone id or name
+#     why: dark CT player model against the red container   # optional, the owner's words
+#
+# Empty until the owner marks the spots.
+spots: []

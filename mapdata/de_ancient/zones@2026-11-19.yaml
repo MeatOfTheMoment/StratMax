@@ -1,0 +1,38 @@
+# Ancient zones, version 2026-11-19. Decision D-010, D-065.
+#
+# How a position becomes a zone: polygons (none drawn yet) first, then the game's own place name through `places`.
+# The places are the 18 place names the game reported on the two stored Ancient demos (the FACEIT-server scrim and
+# FURIA vs Falcons); a place not listed here keeps the game's own name.
+#
+# Names: the game's own place names, written out. They are NOT the team's callouts yet: like Nuke (D-042), the owner
+# marks the team's callouts on the picture (`uv run stratmax zones picture ancient`, docs/maps/de_ancient-zones.png)
+# and they are added here as names or drawn spots.
+#
+# area: the larger area each zone belongs to, used by team habits (CT stacks, where a team sets up). DRAFT by
+# StratMax from where each place lies on the radar picture (docs/maps/de_ancient-zones.png), for the owner to check:
+# A = A site and its approaches/rooms, B = B site and its approaches, mid, t_side, ct_side.
+
+map: de_ancient
+valid_from: 2023-09-27
+
+places:
+  TSpawn:       {zone: t_spawn,       name: T Spawn,        area: t_side}
+  CTSpawn:      {zone: ct_spawn,      name: CT Spawn,       area: ct_side}
+  BombsiteA:    {zone: a_site,        name: A Site, site: A, area: A}
+  BombsiteB:    {zone: b_site,        name: B Site, site: B, area: B}
+  MainHall:     {zone: main_hall,     name: Main Hall,      area: A}
+  SideHall:     {zone: side_hall,     name: Side Hall,      area: A}
+  Outside:      {zone: outside,       name: Outside,        area: A}
+  House:        {zone: house,         name: House,          area: mid}
+  Alley:        {zone: alley,         name: Alley,          area: B}
+  SideEntrance: {zone: side_entrance, name: Side Entrance,  area: B}
+  Ramp:         {zone: ramp,          name: Ramp,           area: B}
+  TSideLower:   {zone: t_side_lower,  name: T Side Lower,   area: B}
+  Ruins:        {zone: ruins,         name: Ruins,          area: B}
+  Middle:       {zone: middle,        name: Middle,         area: mid}
+  TopofMid:     {zone: top_of_mid,    name: Top of Mid,     area: mid}
+  TSideUpper:   {zone: t_side_upper,  name: T Side Upper,   area: mid}
+  Tunnel:       {zone: tunnel,        name: Tunnel,         area: B}
+  Water:        {zone: water,         name: Water,          area: B}
+
+polygons: []
