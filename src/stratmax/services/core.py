@@ -59,7 +59,10 @@ def ingest_paths(
     scopes: list[ScopeTag] | None = None,
     match_type: str | None = None,
     source: str = "manual",
+    remove_originals: bool = False,
 ) -> list[dict[str, Any]]:
+    """Ingest files or folders. With `remove_originals` (the app, the CLI and Claude, D-128) each given file is removed
+    once every demo in it is stored; failed files and anything in StratMax's data folder stay."""
     if match_type and match_type not in MATCH_TYPES:
         raise ValueError(f"unknown match type {match_type!r} (allowed: {', '.join(MATCH_TYPES)})")
     _check_presets(app, scopes or [])
@@ -79,7 +82,12 @@ def ingest_paths(
                 rep.notes.append(item.note)
             if found:
                 rep.notes.append(f"from the benchmark folder for {found}: tagged benchmark:{found}")
-            out.append(_report_dict(rep))
+            d = _report_dict(rep)
+            if remove_originals:
+                from stratmax.ingest.originals import remove_if_stored
+
+                d["notes"].append(remove_if_stored(app.layout, app.timeout, item.path, d))
+            out.append(d)
     return _with_want_list(app, out)
 
 
@@ -389,6 +397,11 @@ def match_detail(app: App, ref: str) -> dict[str, Any]:
             else {"missing": "run `stratmax economy recheck` to store the economy rules of this match"}
         ),
         "economy_checks": [dict(check=c[0], total=c[1], passed=c[2]) for c in checks],
+        "economy_checks_meaning": (
+            "money changes checked against the economy rules; a failed check is a round whose money couldn't be fully "
+            "explained (e.g. a reconnect or a kill reward the game paid for an enemy's suicide). The money read from "
+            "the demo and every result built on it stay valid."
+        ),
         "economy_check_failures": [
             dict(round=f[0], team=f[1], check=f[2], expected=f[3], observed=f[4], detail=f[5]) for f in failed
         ],
@@ -560,7 +573,7 @@ def inbox_folders(app: App) -> dict[str, Any]:
     return {
         "folders": rows,
         "poll_seconds": app.settings.inbox.poll_seconds,
-        "after_ingest": app.settings.inbox.after_ingest,
+        "after_ingest": "originals are removed once stored (D-128)",
         "default_match_type": app.settings.inbox.default_match_type,
         "map_folders": [map_folder_name(m) for m in maps],
         "notes": [

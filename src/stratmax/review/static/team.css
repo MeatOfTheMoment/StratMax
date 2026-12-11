@@ -1,0 +1,122 @@
+/* Teams pages (Phase 13, D-120): player cards, performance chart, match history, The Ops */
+.pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin: 10px 0 8px; }
+.pcard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pcard .top { display: flex; gap: 10px; align-items: flex-start; }
+.pcard .ava { width: 64px; height: 64px; border-radius: 8px; background: #2b3340; display: flex; align-items: center; justify-content: center;
+  flex: none; overflow: hidden; color: var(--muted); font-weight: 700; font-size: 18px; text-decoration: none; }
+.pcard .ava img { width: 100%; height: 100%; object-fit: cover; }
+.pcard .who { min-width: 0; }
+.pcard .name { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard .name a { color: var(--text); text-decoration: none; }
+.pcard .name a:hover { text-decoration: underline; }
+.pcard .links { display: flex; gap: 8px; font-size: 12px; margin-top: 3px; }
+.pcard .links .faceit:not(.on) { color: var(--muted); opacity: .6; cursor: default; }
+.pcard .fclevel { margin-top: 3px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.lvl { padding: 0 6px; border-radius: 4px; background: var(--line); font-weight: 600; white-space: nowrap; }
+.pcard .fclevel[hidden] { display: none; }
+/* FACEIT's own level colours: 1 grey, 2-3 green, 4-7 yellow, 8-9 orange, 10 red */
+.lvl.l1 { background: #eeeeee; color: #1b1b1b; }
+.lvl.l2 { background: #1ce400; color: #0d1a00; }
+.lvl.l4 { background: #ffc800; color: #1f1700; }
+.lvl.l8 { background: #ff6309; color: #1f0b00; }
+.lvl.l10 { background: #fe1f00; color: #fff; }
+/* The Ops: FACEIT scouting panel (scoreboard only, D-122) */
+.fscout { margin: 12px 0 16px; }
+.fscout .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.fscout h3 { margin: 6px 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.fscout .src { font-size: 12px; }
+.fscout .bar { display: inline-block; height: 8px; border-radius: 4px; background: var(--accent); vertical-align: middle; }
+.fscout td.mp span.W { color: var(--good, #3fbf6f); } .fscout td.mp span.L { color: var(--bad, #e5534b); }
+/* notes on the cards */
+.pcard .nact { display: flex; gap: 6px; margin-top: 6px; }
+.pcard .nact button { font-size: 12px; padding: 2px 8px; }
+.pcard .nbox { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 13px; }
+.pcard .nbox[hidden] { display: none; }
+.pcard .nform { display: flex; flex-direction: column; gap: 6px; }
+.pcard .nform textarea { width: 100%; box-sizing: border-box; }
+.pcard .chk { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; }
+.pcard .nlist { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+.pcard .nlist li { border-left: 2px solid var(--line); padding-left: 6px; }
+.pcard button.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; margin-left: 6px; }
+.pcard .edit { display: flex; gap: 8px; }
+.pcard .edit label { display: flex; flex-direction: column; font-size: 11px; color: var(--muted); gap: 2px; flex: 1; }
+.pcard .edit select { font-size: 13px; padding: 2px 4px; }
+dl.mini { display: grid; grid-template-columns: repeat(2, auto 1fr); gap: 2px 8px; font-size: 13px; margin: 0; }
+dl.mini dt { color: var(--muted); }
+dl.mini dd { margin: 0; font-variant-numeric: tabular-nums; }
+.pcard .nsum { font-size: 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+.pcard .nsum .latest { margin-top: 3px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.pcard.add { align-items: center; justify-content: center; min-height: 220px; border-style: dashed; }
+.pcard.add #addbtn { font-size: 54px; line-height: 1; width: 90px; height: 90px; border-radius: 50%; background: transparent; border: 2px solid var(--line); color: var(--muted); }
+.pcard.add #addbtn:hover { color: var(--text); border-color: var(--accent); }
+.pcard.add form { display: flex; flex-direction: column; gap: 6px; width: 100%; font-size: 12px; color: var(--muted); }
+.pcard.add form label { display: flex; flex-direction: column; gap: 2px; }
+.pcard.add textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; font: inherit; font-size: 13px; padding: 4px; }
+.former summary { cursor: pointer; color: var(--muted); }
+.small { font-size: 12px; }
+.perfcard .ctrl { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 6px; }
+.perfcard .ctrl label { font-size: 12px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 260px; }
+.chip { border-radius: 14px; padding: 2px 10px 2px 6px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.chip i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.chip[aria-pressed="false"] { opacity: .45; }
+.chip[aria-pressed="false"] i { background: transparent !important; border: 1px solid var(--muted); }
+.chip[aria-pressed="true"] { border-color: #59606c; background: #2a2f37; }
+.chartwrap { position: relative; overflow: hidden; }
+.chartwrap svg { display: block; max-width: 100%; height: auto; }
+.chartwrap .grid { stroke: #2c3038; stroke-width: 1; }
+.chartwrap .ax { fill: var(--muted); font-size: 11px; }
+.chartwrap .cross { stroke: #59606c; stroke-width: 1; }
+.chartwrap .hit { cursor: pointer; }
+.chartwrap .tip { position: absolute; background: #11141a; border: 1px solid var(--line); border-radius: 6px; padding: 6px 9px; font-size: 12px; pointer-events: none; min-width: 150px; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+.chartwrap .tip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
+.chartwrap .tip .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+table.hist tr.go { cursor: pointer; }
+table.hist tr.go:hover td { background: #262a31; }
+table.hist td { vertical-align: middle; padding: 5px 6px; }
+table.hist .mapc { white-space: nowrap; }
+table.hist .mapc span { display: inline-block; min-width: 58px; }
+table.hist .thumb { width: 44px; height: 26px; object-fit: cover; border-radius: 3px; vertical-align: middle; margin-left: 6px; background: #101215; }
+table.hist .acts { white-space: nowrap; text-align: right; font-size: 12px; }
+table.hist .acts a { margin-left: 6px; }
+.ogrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 10px 0; }
+.ocard { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; color: var(--text); text-decoration: none; }
+.ocard:hover, .ocard.on { border-color: var(--accent); }
+.ocard .name { font-weight: 700; margin-bottom: 3px; }
+.badge { font-size: 10px; background: #2d4a6b; border-radius: 3px; padding: 0 5px; font-weight: 600; vertical-align: middle; }
+/* Setup > Connections */
+.conn .state { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+.conn .howto { margin: 4px 0 10px; font-size: 13px; }
+.conn .howto summary { cursor: pointer; color: var(--accent, #5aa9ff); }
+.conn .howto ol { margin: 6px 0 0; padding-left: 20px; line-height: 1.5; list-style: decimal; }
+.conn .howto li { margin: 2px 0; }
+.light { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 2px solid var(--panel); box-shadow: 0 0 0 1px var(--line); }
+.light.grey { background: #5d636e; } .light.amber { background: #d9a441; } .light.green { background: #3fb950; } .light.red { background: #e5534b; }
+.keyform { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.keyform input { flex: 1; min-width: 180px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; font-size: 13px; }
+.pcard.add form[hidden], .pcard.add #addbtn[hidden] { display: none; }
+
+/* provisional roles (Phase 14, D-143) */
+.rtags { margin: 2px 0 6px; min-height: 1em; }
+.rtag { display: inline-block; background: #24344a; border: 1px solid #35506f; border-radius: 3px; padding: 0 5px; margin: 1px 2px 1px 0; font-size: 11px; cursor: help; }
+
+/* The Ops > Prep (Phase 14, D-143) */
+.prep .pctl { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.prep .pctl .tabs2 { margin-bottom: 0; }
+.prep table.veto tr.them td { background: rgba(255, 255, 255, 0.02); }
+.prep table.veto tr.left td { border-top: 1px solid var(--line); }
+.prep table.veto select { min-width: 110px; }
+.prep table.pools th.grp { text-align: center; border-bottom: 1px solid var(--line); }
+.prep table.pools tr.pl td:first-child { font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.prep table.pools td.fc, .prep table.pools th.fc { background: rgba(217, 164, 65, 0.06); }
+.badge.warn { background: #6b5a2d; }
+.badge.src { background: #4a3d1f; }
+
+/* The Ops > Their plays (Phase 15, D-145) */
+.tpcard { margin: 12px 0; }
+.tpgrid { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
+.tpmini { width: 260px; height: 260px; border-radius: 6px; background: #111; }
+.tpstand { margin: 6px 0; padding-left: 18px; }
+.tpsave { margin-top: 8px; }
+.tpsave input { width: 220px; }
+@media (max-width: 700px) { .tpgrid { grid-template-columns: 1fr; } }

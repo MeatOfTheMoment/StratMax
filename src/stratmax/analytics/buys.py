@@ -205,7 +205,11 @@ def team_habits(
     habits["favourite_force_buys"] = (
         [
             {"primary": p, "times": int(n)}
-            for p, n in forces.group_by("primary").len().sort("len", descending=True).head(6).rows()
+            for p, n in forces.group_by("primary")
+            .len()
+            .sort(["len", "primary"], descending=[True, False], nulls_last=True)
+            .head(6)
+            .rows()
         ]
         if forces.height
         else []
@@ -225,7 +229,7 @@ def team_habits(
         pairs = (
             transfers.group_by("giver", "receiver")
             .agg(times=pl.len(), items=pl.col("item").unique().sort())
-            .sort("times", descending=True)
+            .sort(["times", "giver", "receiver"], descending=[True, False, False])
         )
         habits["drops"] = {
             "total": transfers.height,

@@ -176,4 +176,4 @@ def summarize(df: pl.DataFrame, by: list[str], value: str, thresholds: Threshold
     )
     return g.with_columns(
         confidence=pl.col("n").map_elements(lambda n: thresholds.level(int(n)), return_dtype=pl.String)
-    ).sort("median")
+    ).sort(["median", *by], nulls_last=True)  # ties: by group name (D-150)

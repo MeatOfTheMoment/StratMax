@@ -18,26 +18,44 @@ general:
     Which stored matches a result uses. By default every match except benchmark matches, so benchmark (tier)
     data never mixes into team, opponent or player analysis. A scope like my_team or benchmark:<preset> narrows it.
   benchmarks: >-
-    Grades are compared with the current division, the target division and tier 1. Until those presets are built
-    (Phases 4 and 6) results say "missing" instead of leaving the comparison out.
+    Grades are compared with the current division, the target division and tier 1 (benchmark presets; list_presets
+    shows them). Results that don't grade say "missing" with the reason, e.g. "not attached to this result" (use
+    compare_to_tier or get_gap_report) or a preset without matches for that map.
+  number_scales: >-
+    Names ending in _pct (win_pct, headshot_pct, kast_pct, accurate_speed_pct) are percentages from 0 to 100
+    (54.5 = 54.5 %). Names with share, rate or ratio (share, time_share, team_first_contact_rate,
+    opening_duel_share, usual_setup_share, median_ratio) are fractions from 0 to 1 (0.224 = 22.4 %). Grades are
+    0-100. Times are seconds unless the name says ticks (tick = a demo position, 64 per second).
+  round_numbers: >-
+    `round` (also round_num) is StratMax's round, as on the scoreboard: tools take this number. `cs2_round` is the
+    same round in CS2's demo player and console commands, which count FACEIT's knife round, so it can be one
+    higher.
+  scoreboard: >-
+    StratMax's numbers follow its own definitions below, so some differ a little from the in-game or FACEIT
+    scoreboard. Checked on 3 demos (30 players): kills, headshot kills and 3k/4k/5k rounds match exactly; assists,
+    damage, utility damage and enemies flashed differ as each entry says. Never treat that difference as an error.
   causes: >-
     StratMax reports contributing factors with sample sizes, never proven causes.
 
 metrics:
-  kills: Enemy kills. Team kills and suicides do not count.
+  kills: Enemy kills. Team kills and suicides do not count. Matches the in-game scoreboard.
   deaths: >-
-    Deaths in counted rounds. Players removed by the server at a backup restore or after the match ended are not
-    deaths (awpy counts the after-match removals, so its totals can be 1 higher).
+    Deaths in counted rounds. Players removed by the server at a backup restore or after the match ended (FACEIT
+    removes everyone through the "world" after the last round) are not deaths, so a player who survived the last
+    round counts as alive. The in-game scoreboard and awpy count the after-match removal, so their totals can be 1
+    higher. A fall or other "world" death during the match is a death.
   assists: >-
     Kills where the player is the game's recorded assister, or a teammate whose flashbang was still blinding the
-    victim at the moment of the kill. At most one assist per kill per player.
+    victim at the moment of the kill. At most one assist per kill per player. The in-game scoreboard counts only
+    the game's own assists, so StratMax's total is usually 0-2 higher per match.
   flash_assists: Assists given by a flash (the game's flash-assist mark or a blind still active at the kill).
   kd: Kills divided by deaths.
   adr: >-
     Average damage per round to enemies. Each hit counts at most the victim's remaining health (overkill damage on
-    a 5-hp player counts 5).
-  kast_pct: Share of rounds in which the player got a Kill, an Assist, Survived, or was Traded.
-  headshot_pct: Share of the player's kills that were headshots (n = kills).
+    a 5-hp player counts 5). The in-game scoreboard's damage is usually 0.2-1.2 % higher, and after a server backup
+    restore it also keeps the damage of the replayed round, which StratMax leaves out.
+  kast_pct: Percent (0-100) of rounds in which the player got a Kill, an Assist, Survived, or was Traded.
+  headshot_pct: Percent (0-100) of the player's kills that were headshots (n = kills). Matches the scoreboard.
   sm_rating: >-
     StratMax rating: an approximation of HLTV Rating 2.0 using the community-reconstructed formula
     (KAST, kills, deaths, assists, ADR, impact). HLTV's own formula is not public, so this is not HLTV's number;
@@ -52,11 +70,15 @@ metrics:
     The player became the last one alive on their side while at least one opponent was alive, before the round was
     decided. 1vX is the number of opponents alive at that moment. Won if their side won the round.
   multi_kill_rounds: Rounds with exactly 2, 3, 4, or 5+ kills.
-  utility_damage: Damage to enemies from HE grenades and molotov/incendiary fire, capped like ADR.
-  enemies_flashed: Times an enemy was blinded by the player's flashbang (team and self flashes excluded).
+  utility_damage: >-
+    Damage to enemies from HE grenades and molotov/incendiary fire, capped like ADR. Usually somewhat lower than the
+    in-game scoreboard's utility damage.
+  enemies_flashed: >-
+    Times an enemy was blinded by the player's flashbang (team and self flashes excluded), however short. The
+    in-game scoreboard uses its own rule, so its count differs.
   blind_seconds_dealt: Total seconds of blindness the player's flashes caused on enemies.
   time_to_death_s: Median seconds from freeze end to the player's death, over rounds in which they died.
-  round_win_pct: Share of the player's rounds that their team won.
+  round_win_pct: Percent (0-100) of the player's rounds that their team won.
 
 timings:
   seconds_after_freeze_end: >-
@@ -194,7 +216,9 @@ movement:
   predictability: >-
     How often the player sets up in the same zone, how many enemy smokes/fires land within 350 units of that spot in
     the first 40 s (first vs second half), and duel results there (first vs second half).
-  movement_grades: Grades 0-100 come with the tier presets (Phase 4c); until then the report shows the raw results.
+  movement_grades: >-
+    Movement grades 0-100 against the benchmark presets are not built yet; the report shows the player's own
+    results with sample sizes (compare_to_tier grades the other KPIs).
 
 benchmarks:
   preset: >-
@@ -293,13 +317,15 @@ economy:
   money_spent: Money spent in the round (after refunds).
   round_end_payment: Money received when the round ended (win reward or loss bonus, plus a kill on that tick).
   post_round_payment: >-
-    Money received after the round ended. On the test demos every CT got 50 per Terrorist that died that round,
-    about 6.7 s after the end.
+    Money received after the round ended: every CT gets 50 per Terrorist who died that round (each Terrorist once),
+    about 6.7 s after the end, up to the $16,000 limit.
   spend_explained: Money spent equals the sum of the purchases StratMax rebuilt for that player-round.
   money_checks: >-
     Every money change of every player-round checked against the match's economy rules (D-084): start_money,
     kill_rewards (kills by weapon and the plant reward), win_reward, loss_bonus (exact level), t_survivors_no_bonus,
-    ct_post_round_payment, spend_explained. A round whose checks all pass is "fully explained".
+    ct_post_round_payment, spend_explained. A round whose checks all pass is "fully explained". A failed check marks
+    a round where the money couldn't be fully explained (e.g. a reconnect, or a kill reward the game paid for an
+    enemy's suicide); the money read from the demo and every result built on it stay valid. It is not a data error.
   loss_bonus_level: >-
     1 to 5 (1400 to 3400). A loss right after a loss pays one level more; otherwise the level of the last loss minus
     the rounds won since then (at least 1). Every half and overtime half starts as if just lost at level 1.

@@ -310,6 +310,203 @@ def gap_report(app: App, who: str, q: Query | None = None, target: str | None = 
     return res
 
 
+# --- leaderboards (Phase 15, D-145) ---------------------------------------------------------------------------------
+
+LB_CACHE_S = 600
+_lb_cache: dict[tuple, tuple[float, dict[str, Any]]] = {}
+
+
+def _team_of(app: App, matches: pl.DataFrame) -> dict[int, str]:
+    """steamid -> the team name the player showed most often in these matches (as the demos name it)."""
+    from stratmax.storage import catalog
+
+    ids = matches["match_id"].to_list()
+    if not ids:
+        return {}
+    marks = ", ".join("?" for _ in ids)
+    with catalog.read(app.layout, app.timeout) as con:
+        rows = con.execute(
+            f"SELECT steamid, team_name, count(*) AS n FROM match_players WHERE match_id IN ({marks}) "  # noqa: S608
+            "GROUP BY 1, 2 ORDER BY 1, 3 DESC",
+            ids,
+        ).fetchall()
+    out: dict[int, str] = {}
+    for sid, team, _n in rows:
+        out.setdefault(int(sid), team or "?")
+    return out
+
+
+def _lb_tables(app: App, p: Preset, q: Query) -> dict[str, Any]:
+    """The preset's player table and my active players' table (their own non-benchmark matches), cached."""
+    from stratmax.services.myteam import MyTeamView
+    from stratmax.storage import catalog
+
+    db = app.layout.catalog
+    import time
+
+    key = (p.id, q.map_name, q.side, q.round_type, q.match_type, db.stat().st_mtime if db.exists() else 0)
+    hit = _lb_cache.get(key)
+    if hit and time.monotonic() - hit[0] < LB_CACHE_S:
+        return hit[1]
+    a = Analysis(app)
+    kept, _left = _preset_matches(app, p, q.map_name)
+    bq = Query(side=q.side, round_type=q.round_type, scope=f"benchmark:{p.id}")
+    field = player_table(a, kept, bq) if kept.height else pl.DataFrame()
+    actives = MyTeamView(app).current_actives()
+    if not actives:
+        raise AnalysisError("your roster has no active players yet (Teams > Roster)")
+    own = a.matches(q)
+    marks = ", ".join("?" for _ in actives)
+    with catalog.read(app.layout, app.timeout) as con:
+        theirs = {
+            r[0]
+            for r in con.execute(
+                f"SELECT DISTINCT match_id FROM match_players WHERE steamid IN ({marks})",  # noqa: S608
+                [int(s) for s in actives],
+            ).fetchall()
+        }
+    own = own.filter(pl.col("match_id").is_in(sorted(theirs)))
+    mine = player_table(a, own, q) if own.height else pl.DataFrame()
+    if mine.height:
+        mine = mine.filter(pl.col("steamid").cast(pl.Int64).is_in([int(s) for s in actives]))
+    out = {
+        "field": field,
+        "field_matches": kept.height,
+        "teams": _team_of(app, kept) if kept.height else {},
+        "mine": mine,
+        "own_matches": own.height,
+    }
+    _lb_cache[key] = (time.monotonic(), out)
+    return out
+
+
+def leaderboard(
+    app: App,
+    stat: str | None = None,
+    preset: str | None = None,
+    q: Query | None = None,
+    min_rounds: int | None = None,
+) -> dict[str, Any]:
+    """My active players ranked among a benchmark preset's players: one stat in full (top, bottom, my players where
+    they fall), or every stat as my players' places only. Default preset: the target division."""
+    from stratmax.benchmarks import leaderboard as LB
+    from stratmax.services.myteam import MyTeamView
+    from stratmax.services.teams import _names
+
+    q = q or Query()
+    if q.scope.startswith("benchmark"):
+        raise AnalysisError("your players are measured on their own matches; the preset gives the benchmark field")
+    presets = _presets(app)
+    if preset is None:
+        mt = MyTeamView(app).config.team
+        preset = references(presets, mt.current_division, mt.target_division, mt.region)["target_division"]
+        if preset is None:
+            raise AnalysisError("no preset matches the target division in config/my_team.yaml; pick a preset")
+    if preset not in presets:
+        raise AnalysisError(f"no preset {preset!r}; presets: {', '.join(presets)}")
+    kpis = {k.key: k for k in G.PLAYER_KPIS}
+    if stat is not None and stat not in kpis:
+        by_label = {k.label.lower(): k.key for k in G.PLAYER_KPIS}
+        stat = by_label.get(stat.strip().lower(), stat)
+        if stat not in kpis:
+            raise AnalysisError(f"stat must be one of {', '.join(kpis)}, not {stat!r}")
+    p = presets[preset]
+    a = Analysis(app)
+    t = _lb_tables(app, p, q)
+    if t["field"].height == 0:
+        where = f" on {norm_map(q.map_name)}" if q.map_name else ""
+        raise AnalysisError(
+            f"no stored benchmark demos of {p.name}{where} pass the preset's rules: the leaderboard needs them "
+            "(Benchmarks > Want-list)"
+        )
+    conf = a.cfg.confidence
+    field_rows = t["field"].to_dicts()
+    mine_rows = t["mine"].to_dicts() if t["mine"].height else []
+    mine_ids = {int(r["steamid"]) for r in mine_rows}
+    field_rows = [r for r in field_rows if int(r["steamid"]) not in mine_ids]  # my players are never in the field
+    names = _names(a, sorted({int(r["steamid"]) for r in field_rows + mine_rows}))
+    floor = max(p.min_player_rounds, a.cfg.leaderboard.min_rounds if min_rounds is None else int(min_rounds))
+
+    def rows_for(k, rows, team=False):
+        out = []
+        for r in rows:
+            v = r.get(k.key)
+            sid = int(r["steamid"])
+            row = {
+                "steamid": str(sid),
+                "name": names.get(sid) or str(sid),
+                "value": None if v is None else round(float(v), 2),
+                "n": int(r.get(k.n_col) or 0),
+                "rounds": int(r.get("rounds") or 0),
+            }
+            if team:
+                row["team"] = t["teams"].get(sid, "?")
+            out.append(row)
+        return out
+
+    def one(k):
+        b = LB.board(
+            rows_for(k, field_rows, True),
+            rows_for(k, mine_rows),
+            k.higher_is_better,
+            floor,
+            getattr(conf, k.kind).level,
+        )
+        return {"stat": k.key, "label": k.label, "higher_is_better": k.higher_is_better, **b}
+
+    body: dict[str, Any] = {
+        "preset": {"id": p.id, "name": p.name, "matches": t["field_matches"]},
+        "min_rounds": floor,
+        "your_matches": t["own_matches"],
+    }
+
+    def row_out(r):
+        if "gap" in r:
+            return {"rank": "...", "name": f"{r['gap']} more player{'s' if r['gap'] > 1 else ''}"}
+        return {
+            "rank": r["rank"],
+            "name": r["name"],
+            "team": r["team"],
+            "value": r["value"],
+            "n": r["n"],
+            "confidence": r["confidence"],
+            "yours": r["mine"],
+        }
+
+    if stat:
+        b = one(kpis[stat])
+        b["rows"] = [row_out(r) for r in b["rows"]]
+        body["board"] = b
+    else:
+        # one row per stat, one column per player of mine: "rank of N (value)"
+        body["stats"], skipped = [], []
+        for k in G.PLAYER_KPIS:
+            b = one(k)
+            row = {"stat": k.label, "field": b["field"], "median": b["median"], "best": b["best"]}
+            for m in b["mine"]:
+                row[m["name"]] = f"{m['rank']} of {m['of']} ({m['value']:g}, n {m['n']})"
+            body["stats"].append(row)
+            skipped += [f"{m['name']} on {k.label}: {m['why']}" for m in b["not_ranked"]]
+        body["not_ranked"] = skipped
+    notes = [
+        f"the field: every player in {p.name}'s benchmark demos with at least {floor} rounds (config/analysis.yaml "
+        "leaderboard, or the preset's own minimum if higher); your "
+        "players are measured on their own matches (benchmark demos never count for them) and placed in that field",
+        "rank 1 = best (for deaths per round, fewest); grade = share of the field beaten (0-100)",
+    ]
+    if t["field_matches"] < MIN_MATCHES:
+        notes.append(f"thin: only {t['field_matches']} benchmark matches; treat ranks as rough")
+    if not stat:
+        notes.append("pass a stat to see the whole board (top, bottom and your players where they fall)")
+    return {
+        "scope": "my players vs " + f"benchmark:{p.id}",
+        "filters": q.as_dict(),
+        "sample": {"benchmark_matches": t["field_matches"], "your_matches": t["own_matches"]},
+        **body,
+        "notes": notes,
+    }
+
+
 # --- presets ---------------------------------------------------------------------------------------------------------
 
 
@@ -333,7 +530,7 @@ def list_presets(app: App) -> dict[str, Any]:
                 "your_reference": REF_LABELS.get(roles.get(p.id, "")),
                 "matches_tagged": kept.height + left.height,
                 "matches_counted": kept.height,
-                "by_map": dict(kept.group_by("map_name").len().rows()) if kept.height else {},
+                "by_map": dict(kept.group_by("map_name").len().sort("map_name").rows()) if kept.height else {},
             }
         )
     return {"presets": items, "notes": ["tag a match with scope benchmark:<id> to add it to a preset"]}
@@ -366,8 +563,11 @@ def preset_status(app: App, preset: str) -> dict[str, Any]:
             "teams": list(p.teams) or "all",
             "min_player_rounds": p.min_player_rounds,
         },
-        "by_map": sorted(maps, key=lambda r: -r["matches"]),
-        "left_out": [{"match_id": r["match_id"], "map": r["map_name"], "reason": r["reason"]} for r in left.to_dicts()],
+        "by_map": sorted(maps, key=lambda r: (-r["matches"], r["map"])),
+        "left_out": [
+            {"match_id": r["match_id"], "map": r["map_name"], "reason": r["reason"]}
+            for r in left.sort("map_name", "match_id").to_dicts()
+        ],
         "notes": [
             f"a map is thin with fewer than {MIN_MATCHES} matches",
             "left-out matches stay stored; they are only not counted under the current rules",
@@ -375,4 +575,12 @@ def preset_status(app: App, preset: str) -> dict[str, Any]:
     }
 
 
-__all__ = ["compare_to_tier", "gap_report", "list_presets", "player_table", "preset_status", "team_table"]
+__all__ = [
+    "compare_to_tier",
+    "gap_report",
+    "leaderboard",
+    "list_presets",
+    "player_table",
+    "preset_status",
+    "team_table",
+]

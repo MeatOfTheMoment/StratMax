@@ -68,12 +68,21 @@ def export_clip(
     level: str | None = None,
     with_drawings: bool = True,
     size: int = 640,
+    seconds: tuple[float, float] | None = None,
+    players: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Writes data/exports/clips/<match>_r<round>_<from>-<to>s.gif and returns its path, length and size."""
+    """Writes data/exports/clips/<match>_r<round>_<from>-<to>s.gif and returns its path, length and size.
+
+    `seconds` (after freeze end) replaces from_tick/to_tick when given (the chat's make_replay_clip, D-145);
+    `players` (names or steamids) are drawn with a ring and the others dimmer."""
     mid = resolve_match_id(app, match)
     rp = RV.round_replay(app, mid, int(rn))
     rate = rp["tick_rate"]
     lo, hi = rp["ticks"]["start"], rp["ticks"]["last"]
+    if seconds is not None:
+        fe0 = rp["ticks"]["freeze_end"]
+        from_tick, to_tick = round(fe0 + float(seconds[0]) * rate), round(fe0 + float(seconds[1]) * rate)
+    focus = _focus(rp["players"], players)
     a, b = max(int(from_tick), lo), min(int(to_tick), hi)
     if b <= a:
         raise AnalysisError("the clip's end must be after its start")
@@ -172,7 +181,11 @@ def export_clip(
             x, y = px(pos[0], pos[1])
             c = SIDE_COLOUR.get(p["side"], (220, 220, 220))
             al = 255 if on_level(pos[2]) else 90
+            if focus and sid not in focus:
+                al = min(al, 110)
             r = size / 110
+            if focus and sid in focus:
+                d.ellipse((x - r * 1.9, y - r * 1.9, x + r * 1.9, y + r * 1.9), outline=(255, 255, 255, al), width=2)
             yaw = math.radians(pos[3])
             d.line((x, y, x + math.cos(yaw) * r * 2.6, y - math.sin(yaw) * r * 2.6), fill=(255, 255, 255, al), width=2)
             d.ellipse((x - r, y - r, x + r, y + r), fill=(*c, al), outline=(0, 0, 0, al))
@@ -191,11 +204,16 @@ def export_clip(
         frames.append(im)
     pal = frames[0].quantize(colors=200, method=Image.Quantize.MEDIANCUT)
     gif = [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
-    out_dir = app.layout.root / "exports" / "clips"
+    out_dir = folder(app)
     out_dir.mkdir(parents=True, exist_ok=True)
     s_from, s_to = round((a - fe) / rate), round((b - fe) / rate)
     safe = re.sub(r"[^A-Za-z0-9_-]", "", mid)
-    path: Path = out_dir / f"{safe}_r{int(rn)}_{s_from}-{s_to}s_{level}.gif"
+    extra = "" if size == 640 else f"_{size}"
+    if focus:  # a focused clip gets its own name, so it never replaces the plain one
+        import hashlib
+
+        extra += "_f" + hashlib.sha256(",".join(sorted(focus)).encode()).hexdigest()[:6]
+    path: Path = out_dir / f"{safe}_r{int(rn)}_{s_from}-{s_to}s_{level}{extra}.gif"
     tmp = path.with_suffix(".tmp")
     gif[0].save(tmp, format="GIF", save_all=True, append_images=gif[1:], duration=round(1000 * step / rate), loop=0)
     tmp.replace(path)
@@ -206,8 +224,38 @@ def export_clip(
         "bytes": path.stat().st_size,
         "level": level,
         "drawings": len(drawings),
+        "from_seconds": s_from,
+        "to_seconds": s_to,
+        "focus": sorted(rp["players"][x]["name"] for x in focus) if focus else [],
         "notes": ["a GIF plays at real time (8 frames per second); notes and voice are never part of a clip"],
     }
 
 
-__all__ = ["MAX_SECONDS", "SIZES", "export_clip"]
+def folder(app: App) -> Path:
+    """Where clips go: data/exports/clips."""
+    return Path(app.layout.root) / "exports" / "clips"
+
+
+def _focus(players: dict[str, dict[str, Any]], wanted: list[str] | None) -> set[str]:
+    """The replay's player keys for these names or steamids (any case); unknown names raise with the names known."""
+    if not wanted:
+        return set()
+    by = {}
+    for sid, p in players.items():
+        by[str(sid).lower()] = sid
+        if p.get("name"):
+            by[str(p["name"]).lower()] = sid
+    out, unknown = set(), []
+    for w in wanted:
+        k = by.get(str(w).strip().lower())
+        if k is None:
+            unknown.append(str(w))
+        else:
+            out.add(k)
+    if unknown:
+        known = ", ".join(sorted(str(p.get("name")) for p in players.values()))
+        raise AnalysisError(f"no player {', '.join(unknown)} in this round; players: {known}")
+    return out
+
+
+__all__ = ["MAX_SECONDS", "SIZES", "export_clip", "folder"]

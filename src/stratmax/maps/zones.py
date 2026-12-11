@@ -13,6 +13,7 @@ import polars as pl
 import yaml
 
 from stratmax.settings.loader import ConfigError
+from stratmax.settings.yamlcache import load_yaml
 
 _FILE = re.compile(r"^zones@(\d{4}-\d{2}-\d{2})\.yaml$")
 
@@ -121,7 +122,7 @@ def points_in_polygon(xs: np.ndarray, ys: np.ndarray, poly: tuple[tuple[float, f
 def _parse(path: Path, map_name: str, version: str) -> ZoneMap:
     raw = path.read_bytes()
     try:
-        data = yaml.safe_load(raw.decode("utf-8")) or {}
+        data = load_yaml(path) or {}
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path}: not valid YAML ({exc})") from exc
     zm = from_dict(data, map_name, version, str(path))
@@ -189,7 +190,7 @@ def load_zone_map(mapdata_dir: Path, map_name: str, when: date | datetime | None
 
 
 def _valid_from(path: Path) -> date:
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = load_yaml(path) or {}
     vf = data.get("valid_from")
     if isinstance(vf, str):
         return date.fromisoformat(vf)

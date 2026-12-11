@@ -57,7 +57,7 @@ def team_settings(app: App, _args: dict[str, Any]) -> dict[str, Any]:
         "file": str(app.settings.config_dir / "my_team.yaml"),
         "division_choices": division_choices(app, t.region),
         "notes": [
-            "divisions come from the benchmark presets of your region (Setup > Benchmark presets: make your own)",
+            "divisions come from the benchmark presets of your region (Benchmarks > presets: make your own)",
             "the map pool order is yours: it decides the order maps are shown in and which maps the alerts check",
             "the roster changes on Teams, Roster",
         ],
@@ -96,7 +96,7 @@ def save_team_settings(app: App, args: dict[str, Any]) -> dict[str, Any]:
             if hit is None:
                 raise AnalysisError(
                     f"no benchmark preset for division {d!r} in region {region}: pick one of "
-                    f"{', '.join(choices) or '(none yet)'}, or make the preset first (Setup > Benchmark presets)"
+                    f"{', '.join(choices) or '(none yet)'}, or make the preset first (Benchmarks > presets)"
                 )
             args = {**args, k: hit}
     for k in TEAM_KEYS:
@@ -244,6 +244,30 @@ def faceit_status(app: App, _args: dict[str, Any]) -> dict[str, Any]:
     return faceit.status(app)
 
 
+def faceit_missing(app: App, args: dict[str, Any]) -> dict[str, Any]:
+    """My team's FACEIT league matches without a stored demo, with match room links (D-125)."""
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit_demos
+
+    try:
+        return faceit_demos.my_league_matches(
+            app, only_missing=not args.get("show_all"), refresh=bool(args.get("refresh"))
+        )
+    except FaceitError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def faceit_sync(app: App, args: dict[str, Any]) -> dict[str, Any]:
+    """Real dates, competitions and (when unknown) match types from FACEIT for stored demos (D-121)."""
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit
+
+    try:
+        return faceit.sync(app, bool(args.get("refresh")))
+    except FaceitError as exc:
+        raise ValueError(str(exc)) from exc
+
+
 def export_cs2(app: App, args: dict[str, Any]) -> dict[str, Any]:
     from stratmax.services.mistakes import export_demo
 
@@ -381,6 +405,7 @@ __all__ = [
     "connect_claude_code",
     "export_cs2",
     "faceit_status",
+    "faceit_sync",
     "money_recheck",
     "notes_add",
     "notes_delete",
@@ -437,12 +462,12 @@ def presets_overview(app: App, _args: dict[str, Any]) -> dict[str, Any]:
                 "division": p.division,
                 "region": p.region,
                 "teams": list(p.teams) or "all",
-                "scouting": list(p.scouting),
+                "scouting": "all" if p.scout_all else list(p.scouting),
             }
             for p in load_presets(app.settings.config_dir).values()
         ],
         "divisions": sorted({p.division for p in load_presets(app.settings.config_dir).values() if p.division}),
-        "notes": ["your current and target division (Setup > Your team) pick the presets you are graded against"],
+        "notes": ["your current and target division (Settings > Your team) pick the presets you are graded against"],
     }
 
 
@@ -467,7 +492,11 @@ def preset_save(app: App, args: dict[str, Any]) -> dict[str, Any]:
         return [str(x).strip() for x in (v or []) if str(x).strip()][:40]
 
     teams = names(args.get("teams")) if args.get("teams") is not None else (list(old.teams) if old else [])
-    scouting = names(args.get("scouting")) if args.get("scouting") is not None else (list(old.scouting) if old else [])
+    if args.get("scouting") is not None:
+        scouting = names(args.get("scouting"))
+    else:
+        scouting = (["all"] if old.scout_all else list(old.scouting)) if old else []
+    scout_all = [s.lower() for s in scouting] == ["all"]  # D-132: every team in this preset's demos
     name = str(args.get("name") or (old.name if old else pid)).strip()[:60]
     region = str(args.get("region") or (old.region if old else "NA")).strip()[:20]
 
@@ -475,7 +504,7 @@ def preset_save(app: App, args: dict[str, Any]) -> dict[str, Any]:
         return "null" if v in (None, "") else _yaml_scalar(str(v))
 
     team_list = "all" if not teams else "[" + ", ".join(_yaml_scalar(t) for t in teams) + "]"
-    scout_list = "[" + ", ".join(_yaml_scalar(t) for t in scouting) + "]"
+    scout_list = "all" if scout_all else "[" + ", ".join(_yaml_scalar(t) for t in scouting) + "]"
     if old and path.is_file():  # change only those lines: the file's comments stay
         raw = path.read_bytes().decode("utf-8")
         crlf = CRLF in raw
@@ -500,7 +529,7 @@ def preset_save(app: App, args: dict[str, Any]) -> dict[str, Any]:
             "  max_maps_per_team_per_map: 4  # newest N maps per team and map\n"
             "  patch_cutoff: null         # YYYY-MM-DD: leave out matches before a patch\n"
             f"teams: {team_list}                     # all, or a list of team names to include\n"
-            f"scouting: {scout_list}        # teams whose full habit and scouting views may be built from these demos\n"
+            f"scouting: {scout_list}        # teams whose full habit and scouting views may use these demos, or all\n"
             "min_player_rounds: 20      # rounds a player needs on a map to count\n"
         )
     import tempfile
@@ -525,15 +554,174 @@ def preset_save(app: App, args: dict[str, Any]) -> dict[str, Any]:
 def faceit_key(app: App, args: dict[str, Any]) -> dict[str, Any]:
     """Store the FACEIT API key in the StratMax folder's .env (never shown again, never logged, never sent to an AI)."""
     key = str(args.get("key") or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9-]{20,80}", key):
+    if not re.fullmatch(CONNECTIONS["faceit"]["pattern"], key):
         raise AnalysisError("that does not look like a FACEIT API key (letters, digits and dashes)")
-    env = app.settings.home / ".env"
-    lines = env.read_text(encoding="utf-8").splitlines() if env.is_file() else []
-    lines = [ln for ln in lines if not ln.startswith("FACEIT_API_KEY=")] + [f"FACEIT_API_KEY={key}"]
-    tmp = env.with_suffix(".tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    tmp.replace(env)
+    env = _set_env(app, "FACEIT_API_KEY", key)
+    return {"saved": True, "file": str(env), "note": "the key is in .env only; restart StratMax if FACEIT says no key"}
+
+
+# --- Settings > Connections (Phase 13, D-120): keys only in .env, never returned, logged or sent to an AI
+CONNECTIONS: dict[str, dict[str, Any]] = {
+    "steam": {
+        "label": "Steam Web API",
+        "env": "STEAM_WEB_API_KEY",
+        "pattern": r"[0-9A-Fa-f]{32}",
+        "get_key": "steamcommunity.com/dev/apikey (needs a Steam account with Steam Guard)",
+        "used_for": "player avatars and names in one call; without a key StratMax reads Steam's public profile feed",
+        # how to get the key, shown next to the field (verified by the owner 2026-12-02)
+        "link": "https://steamcommunity.com/dev/apikey",
+        "steps": [
+            "Sign in at steamcommunity.com/dev/apikey with your Steam account.",
+            "The account needs at least $5 spent on Steam and Steam Guard turned on.",
+            'For "Domain Name" enter anything, for example localhost: Steam does not check it.',
+            "Paste the key below, press Save, then Check.",
+            "Keep the key private: anyone with it can use Steam's API in your name.",
+        ],
+    },
+    "faceit": {
+        "label": "FACEIT",
+        "env": "FACEIT_API_KEY",
+        "pattern": r"[A-Za-z0-9-]{20,80}",
+        "get_key": "developers.faceit.com, App Studio: a server-side API key",
+        "used_for": "FACEIT profile links, level and Elo on the player cards; FACEIT match checks",
+    },
+    "leetify": {
+        "label": "Leetify",
+        "env": "LEETIFY_API_KEY",
+        "pattern": r"[A-Za-z0-9._-]{16,200}",
+        "get_key": "leetify.com (developer key)",
+        "used_for": "stored for later; the cards link to Leetify profiles without a key",
+    },
+}
+
+
+def _checks_file(app: App) -> Path:
+    return app.layout.cache / "connections.json"
+
+
+def _checks(app: App) -> dict[str, Any]:
+    import contextlib
+    import json
+
+    with contextlib.suppress(OSError, ValueError):
+        return json.loads(_checks_file(app).read_text(encoding="utf-8"))
+    return {}
+
+
+def _set_env(app: App, name: str, value: str | None) -> Path:
     import os
 
-    os.environ["FACEIT_API_KEY"] = key
-    return {"saved": True, "file": str(env), "note": "the key is in .env only; restart StratMax if FACEIT says no key"}
+    env = app.settings.home / ".env"
+    lines = env.read_text(encoding="utf-8").splitlines() if env.is_file() else []
+    lines = [ln for ln in lines if not ln.startswith(f"{name}=")]
+    if value:
+        lines.append(f"{name}={value}")
+    tmp = env.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+    tmp.replace(env)
+    if value:
+        os.environ[name] = value
+    else:
+        os.environ.pop(name, None)
+    return env
+
+
+def connections(app: App, _args: dict[str, Any]) -> dict[str, Any]:
+    """Each connection: is its key set, and how did the last check go (grey, amber, green, red)."""
+    import os
+
+    checks = _checks(app)
+    rows = []
+    for sid, c in CONNECTIONS.items():
+        is_set = bool(os.environ.get(c["env"], "").strip())
+        last = checks.get(sid) if is_set else None
+        light = "grey" if not is_set else ("amber" if not last else ("green" if last.get("ok") else "red"))
+        rows.append(
+            {
+                "id": sid,
+                "label": c["label"],
+                "key_set": is_set,
+                "light": light,
+                "last_check": last,
+                "get_key": c["get_key"],
+                "used_for": c["used_for"],
+                "link": c.get("link"),
+                "steps": c.get("steps", []),
+                "checkable": sid != "leetify",
+            }
+        )
+    import time
+
+    from stratmax.services.steam import _backing_off
+
+    on = app.settings.connections.steam_profiles
+    waiting = on and _backing_off(app, time.time())
+    rows.append(
+        {
+            "id": "steam_profiles",
+            "label": "Steam profiles (no key)",
+            "key_set": None,
+            "light": "grey" if not on else ("amber" if waiting else "green"),
+            "last_check": {"ok": False, "why": "Steam asked StratMax to wait a few minutes"} if waiting else None,
+            "get_key": None,
+            "used_for": "avatars and names from Steam's public profile feed when there is no Steam key "
+            "(config/settings.yaml, connections: steam_profiles)",
+            "checkable": False,
+        }
+    )
+    return {"connections": rows, "file": str(app.settings.home / ".env")}
+
+
+def connection_key(app: App, args: dict[str, Any]) -> dict[str, Any]:
+    """Save (or with an empty key, remove) a connection's key in .env."""
+    sid = str(args.get("service") or "")
+    c = CONNECTIONS.get(sid)
+    if c is None:
+        raise AnalysisError(f"service is one of {', '.join(CONNECTIONS)}")
+    key = str(args.get("key") or "").strip()
+    if key and not re.fullmatch(c["pattern"], key):
+        raise AnalysisError(f"that does not look like a {c['label']} key")
+    env = _set_env(app, c["env"], key or None)
+    checks = _checks(app)
+    checks.pop(sid, None)
+    _checks_file(app).parent.mkdir(parents=True, exist_ok=True)
+    import json
+
+    _checks_file(app).write_text(json.dumps(checks), encoding="utf-8")
+    log.info("connection key %s %s from the app", sid, "saved" if key else "removed")
+    return {"saved": bool(key), "removed": not key, "service": sid, "file": str(env), **connections(app, {})}
+
+
+def connection_check(app: App, args: dict[str, Any], get=None, client=None) -> dict[str, Any]:
+    """Try a connection's key once (Steam: one profile call; FACEIT: one player lookup)."""
+    import json
+
+    sid = str(args.get("service") or "")
+    if sid not in CONNECTIONS or sid == "leetify":
+        raise AnalysisError("Steam and FACEIT can be checked")
+    from stratmax.services.myteam import get_roster
+
+    ids = [p["steamid"] for p in get_roster(app)["roster"]] or ["76561197960287930"]
+    if sid == "steam":
+        from stratmax.services.steam import check_key
+
+        res = check_key(app, ids[0], get)
+    else:
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit
+
+        try:
+            c = client or faceit.make_client(app)
+            c.get("players", {"game": "cs2", "game_player_id": ids[0]})
+            res = {"ok": True, "why": None}
+        except FaceitError as exc:
+            ok = exc.status == 404  # the key works; that player just has no FACEIT account
+            res = {"ok": ok, "why": None if ok else str(exc)}
+    from datetime import UTC, datetime
+
+    res["at"] = datetime.now(UTC).isoformat(timespec="minutes")
+    checks = _checks(app)
+    checks[sid] = res
+    _checks_file(app).parent.mkdir(parents=True, exist_ok=True)
+    _checks_file(app).write_text(json.dumps(checks), encoding="utf-8")
+    return {"service": sid, **res, **connections(app, {})}

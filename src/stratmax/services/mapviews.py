@@ -141,15 +141,15 @@ def _benchmark_gate(app: App, used: list[str], mine: bool, sid: int | None, name
             "benchmarks, so player views from them are only built for watched or roster players. Pick a scope "
             "without benchmarks (e.g. 'default') or add the player to the watchlist."
         )
-    from stratmax.benchmarks.presets import load_presets
+    from stratmax.services.scouting import scouted_by
 
-    scouting = {t.lower(): p.id for p in load_presets(app.settings.config_dir).values() for t in p.scouting}
-    if name.lower() in scouting:
-        return [f"{len(bench)} benchmark matches included ({name} is on the scouting list of {scouting[name.lower()]})"]
+    by = scouted_by(app, name)
+    if by:
+        return [f"{len(bench)} benchmark matches included ({name} is scouted in {', '.join(by)})"]
     raise AnalysisError(
         f"{name} appears in {len(bench)} benchmark matches in this scope; benchmark demos are only used for "
         "benchmarks, so team views from them are only built for teams on a preset's scouting list "
-        "(config/presets/*.yaml, scouting:). Pick a scope without benchmarks (e.g. 'default')."
+        "(config/presets/*.yaml, scouting: a list of teams, or all). Pick a scope without benchmarks (e.g. 'default')."
     )
 
 
@@ -165,7 +165,7 @@ def select_rounds(app: App, f: MapFilters) -> Selection:
         raise AnalysisError(f"their buy must be one of {', '.join(FULL_BUY_TYPES)}, not {f.their_buy!r}")
     if f.score not in H.SCORE_SITUATIONS:
         raise AnalysisError(f"score must be one of {', '.join(H.SCORE_SITUATIONS)}, not {f.score!r}")
-    matches = a.matches(q)
+    matches = a.team_matches(q, f.team) if f.team and not f.player else a.matches(q)
     if f.date_from:
         matches = matches.filter(pl.col("played_at").dt.date() >= f.date_from)
     if f.date_to:

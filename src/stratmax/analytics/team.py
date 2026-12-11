@@ -120,7 +120,7 @@ def site_hits(
     )
     t = t_rounds.select(*KEYS, "team_key").join(p, on=KEYS, how="left").join(tick_info, on=KEYS, how="left")
     e = (
-        entries.sort("seconds")
+        entries.sort("seconds", "site")  # two sites reached on one tick: by name (D-150)
         .group_by(*KEYS, "team_key", maintain_order=True)
         .agg(
             first_site=pl.col("site").first(),
@@ -386,7 +386,7 @@ def summarize_site_split(hits: pl.DataFrame, buys: pl.DataFrame, level: Callable
             "rounds": n,
             "confidence": level("rounds", n),
             **{s: {"rounds": counts.get(s, 0), "share": _share(counts.get(s, 0), n)} for s in (*SITES, "no_hit")},
-            "found_by": {k: int(v) for k, v in g.group_by("hit_source").len().rows()},
+            "found_by": {k: int(v) for k, v in g.group_by("hit_source").len().sort("hit_source").rows()},
         }
 
     by_buy = {}

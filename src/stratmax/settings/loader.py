@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from pydantic import ValidationError
 
 from stratmax.settings.models import MATCH_TYPES, SCOPES, Settings
+from stratmax.settings.yamlcache import load_yaml
 
 
 class ConfigError(Exception):
@@ -43,7 +44,7 @@ def read_yaml(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise ConfigError(f"Missing config file: {path}")
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path}: not valid YAML ({exc})") from exc
     if not isinstance(data, dict):

@@ -55,7 +55,11 @@ function params() {
   const fd = new FormData($("form"));
   const p = new URLSearchParams();
   const who = fd.get("who");
+  const gtypes = [];
   for (const [k, v] of fd.entries()) {
+    if (k === "gtype") { gtypes.push(v); continue; }
+    if (state.mode !== "utility" && (k === "u_from" || k === "u_to")) continue;
+    if (state.mode === "utility" && ["kind", "from_s", "to_s", "align", "max_rounds"].includes(k)) continue;
     if (k === "who" || v === "" || v == null) continue;
     if ((k === "team" && who !== "team") || (k === "player" && who !== "player")) continue;
     if (state.mode === "heatmap" && (k === "align" || k === "max_rounds")) continue;
@@ -64,6 +68,7 @@ function params() {
     if (k.startsWith("s_")) continue;  // the situation's own fields go in the sketch
     p.set(k, v);
   }
+  if (state.mode === "utility") p.set("types", gtypes.length ? gtypes.join(",") : "none");
   return p;
 }
 
@@ -73,8 +78,12 @@ function restore() {  // from the address bar, so a view can be bookmarked or se
   const form = $("form");
   for (const [k, v] of q.entries()) {
     const el = form.elements[k];
-    if (!el || k === "who") continue;
+    if (!el || k === "who" || k === "gtype") continue;
     el.value = v;
+  }
+  if (q.get("types")) {
+    const on = q.get("types").split(",");
+    form.querySelectorAll("input[name=gtype]").forEach((c) => { c.checked = on.includes(c.value); });
   }
   const who = q.get("player") ? "player" : "team";
   form.querySelector(`input[name=who][value=${who}]`).checked = true;
@@ -91,6 +100,8 @@ function showWho() {
 function setMode(mode, run = true) {
   state.mode = mode;
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+  const subTab = mode === "search" ? "/maps?mode=search" : "/maps";  // the Maps tab's sub-tabs follow the mode (D-153)
+  document.querySelectorAll(".tabs-sub a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === subTab));
   document.querySelectorAll("[data-for]").forEach((el) => { el.hidden = el.dataset.for !== mode; });
   stop();
   if (run && $("f-map").value) show();
@@ -117,27 +128,44 @@ async function show() {
   history.replaceState(null, "", "/maps?" + q.toString());
   $("status").textContent = "Loading...";
   stop();
+  // Only the newest Show counts: an answer that arrives after a later Show (another player, another map) is dropped,
+  // so a slow earlier answer can't paint over the newer one.
+  const seq = (state.showSeq = (state.showSeq || 0) + 1);
+  const mode = state.mode;
   try {
-    if (state.mode === "heatmap") {
-      state.heat = await api("/api/views/heatmap?" + p.toString());
+    let res;
+    if (mode === "heatmap") res = await api("/api/views/heatmap?" + p.toString());
+    else if (mode === "search") res = await postJson("/api/views/search", { filters: Object.fromEntries(p.entries()), sketch: sketchArgs() });
+    else if (mode === "utility") {
+      if (p.get("types") === "none") throw new Error("Tick at least one grenade type.");
+      res = await api("/api/views/utility?" + p.toString());
+    } else res = await api("/api/views/overlay?" + p.toString());
+    if (seq !== state.showSeq || mode !== state.mode) return;
+    if (mode === "heatmap") {
+      state.heat = res;
       state.heatImg = {};
       state.heatTop = null;
       showHeatInfo();
-    } else if (state.mode === "search") {
-      state.found = await postJson("/api/views/search", { filters: Object.fromEntries(p.entries()), sketch: sketchArgs() });
+    } else if (mode === "search") {
+      state.found = res;
       showSearchInfo();
+    } else if (mode === "utility") {
+      state.util = res;
+      state.ugroup = null;
+      showUtilInfo();
     } else {
-      state.ov = await api("/api/views/overlay?" + p.toString());
+      state.ov = res;
       state.hidden = new Set();
       state.hot = null;
       showOverlayInfo();
     }
     $("status").textContent = "";
   } catch (e) {
+    if (seq !== state.showSeq) return;
     $("status").textContent = e.message;
     $("sample").textContent = e.message;
     $("notes").innerHTML = "";
-    if (state.mode === "heatmap") state.heat = null; else state.ov = null;
+    if (state.mode === "heatmap") state.heat = null; else if (state.mode === "utility") state.util = null; else state.ov = null;
   }
   draw();
 }
@@ -471,6 +499,92 @@ function showSearchInfo() {
   }
 }
 
+// --- utility finder (Phase 14, D-143) ----------------------------------------------------------------------------------
+// throw: [type, thrown px, py, level, landing px, py, level, match, round, s, thrower, won, group]
+const GCOL = { smoke: "#d7dde4", molotov: "#ff8a1f", flashbang: "#ffe14d", he: "#e0457b" };
+const GNAME = { smoke: "smoke", molotov: "molotov", flashbang: "flash", he: "HE" };
+function groupOf(id) { return state.util.groups[id]; }
+function showUtilInfo(keep = null) {
+  const u = state.util, s = u.sample;
+  const counts = Object.entries(u.types).filter(([, v]) => v.shown).map(([k, v]) => `${v.throws} ${esc(GNAME[k])}`).join(", ");
+  $("sample").innerHTML = `<div><b>${esc(u.who.name)}</b>: <b>${u.throws.length}</b> throws (${counts}).</div>` + sampleLine(s, `; ${u.repeated} throws repeat.`);
+  showNotes(u.notes);
+  const rep = u.groups.filter((g) => g.count >= 2);
+  $("uhead").textContent = `Throws that repeat (${rep.length})`;
+  $("ulist").innerHTML = rep.slice(0, 80).map((g) => `<li data-g="${g.id}" class="${keep === g.id ? "on" : ""}"><span class="gk ${esc(g.type)}"></span>` +
+    `<span><b>${g.count}x</b> ${esc(GNAME[g.type])} <span class="muted">~${g.median_s} s, ${esc(g.throwers.map((t) => t.name).slice(0, 2).join(", "))}</span></span>` +
+    `<span class="res" title="Rounds won of the rounds it was thrown in (${esc(g.confidence)})">${g.win_pct ?? "-"} % <span class="muted">of ${g.rounds}</span></span></li>`).join("") ||
+    '<li class="muted">No throw repeats with these filters.</li>';
+  for (const li of $("ulist").querySelectorAll("li[data-g]")) li.onclick = () => pickGroup(Number(li.dataset.g));
+  if (keep == null) { $("urhead").hidden = true; $("urounds").innerHTML = ""; }
+}
+function pickGroup(id) {
+  const u = state.util;
+  state.ugroup = state.ugroup === id ? null : id;
+  for (const li of $("ulist").querySelectorAll("li[data-g]")) li.classList.toggle("on", Number(li.dataset.g) === state.ugroup);
+  if (state.ugroup == null) { $("urhead").hidden = true; $("urounds").innerHTML = ""; draw(); return; }
+  const g = groupOf(state.ugroup);
+  const rows = u.throws.filter((t) => t[12] === state.ugroup);
+  $("urhead").hidden = false;
+  $("urhead").textContent = `${g.count}x ${GNAME[g.type]}: ${g.rounds} rounds, won ${g.won} (${g.win_pct ?? "-"} %, ${g.confidence})`;
+  $("urounds").innerHTML = rows.map((t) => {
+    const r = u.rounds[`${t[7]}:${t[8]}`] || {};
+    return `<li data-m="${esc(t[7])}" data-r="${t[8]}" data-t="${t[9]}"><span class="res ${t[11] ? "won" : "lost"}" style="margin-left:0">${t[11] ? "W" : "L"}</span>` +
+      `<span>${esc(r.played_at || "")} r${t[8]}${r.cs2_round && r.cs2_round !== t[8] ? ` (CS2 ${r.cs2_round})` : ""} vs ${esc(r.opponent || "?")} <span class="muted">${r.score ? r.score.join("-") : ""}, ${esc(r.side || "")}, ${t[9]} s, ${esc(t[10] || "")}</span></span></li>`;
+  }).join("");
+  for (const li of $("urounds").children) li.onclick = () => window.open(replayUrl(li.dataset.m, li.dataset.r, Number(li.dataset.t) - 2), "_blank");
+  draw();
+}
+function marker(type, x, y, r) {
+  ctx.beginPath();
+  if (type === "smoke") ctx.arc(x, y, r, 0, Math.PI * 2);
+  else if (type === "molotov") { ctx.moveTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.1, y + r * 0.8); ctx.lineTo(x - r * 1.1, y + r * 0.8); ctx.closePath(); }
+  else if (type === "flashbang") { ctx.moveTo(x, y - r * 1.2); ctx.lineTo(x + r * 1.2, y); ctx.lineTo(x, y + r * 1.2); ctx.lineTo(x - r * 1.2, y); ctx.closePath(); }
+  else ctx.rect(x - r * 0.9, y - r * 0.9, r * 1.8, r * 1.8);
+}
+function drawUtil() {
+  state.hits = [];
+  const u = state.util;
+  if (!u) return;
+  const rep = $("u_rep").checked, lines = $("u_lines").checked, pick = state.ugroup;
+  const lvl = (l) => (l === state.level ? 1 : 0.3);
+  for (const t of u.throws) {
+    const g = groupOf(t[12]);
+    if (rep && g.count < 2) continue;
+    if (pick != null && t[12] !== pick) continue;
+    const a = Math.max(lvl(t[3]), lvl(t[6]));
+    if (a < 1 && pick == null && !rep) continue;  // other floor: only when picked out
+    const strong = pick != null || g.count >= 2;
+    ctx.globalAlpha = (strong ? 0.75 : 0.3) * a;
+    if (lines) {
+      ctx.strokeStyle = GCOL[t[0]]; ctx.lineWidth = strong ? 1.4 : 0.8;
+      ctx.beginPath(); ctx.moveTo(t[1], t[2]); ctx.lineTo(t[4], t[5]); ctx.stroke();
+      ctx.fillStyle = GCOL[t[0]];
+      ctx.beginPath(); ctx.arc(t[1], t[2], 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = (strong ? 0.95 : 0.55) * lvl(t[6]);
+    marker(t[0], t[4], t[5], strong ? 4.5 : 3);
+    ctx.fillStyle = GCOL[t[0]]; ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.8)"; ctx.lineWidth = 1; ctx.stroke();
+    state.hits.push({ x: t[4], y: t[5], p: t });
+  }
+  ctx.globalAlpha = 1;
+  if (pick == null) {  // the repeated throws' landings, with their count
+    ctx.font = "bold 11px system-ui"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    for (const g of u.groups) {
+      if (g.count < 5 || g.llevel !== state.level) continue;
+      ctx.fillStyle = "rgba(0,0,0,.75)"; ctx.fillRect(g.lpx + 6, g.lpy - 7, ctx.measureText(`${g.count}x`).width + 6, 14);
+      ctx.fillStyle = "#fff"; ctx.fillText(`${g.count}x`, g.lpx + 9, g.lpy);
+    }
+    ctx.textBaseline = "alphabetic";
+  }
+}
+function utilTip(hit) {
+  const t = hit.p, g = groupOf(t[12]), r = state.util.rounds[`${t[7]}:${t[8]}`] || {};
+  return `<b>${esc(t[10] || "?")}</b> ${esc(GNAME[t[0]])}, ${t[9]} s after freeze end<br>round ${t[8]} vs ${esc(r.opponent || "?")} (${esc(r.played_at || "")}), ${t[11] ? "won" : "lost"}` +
+    `<br><span class="muted">${g.count >= 2 ? `thrown like this ${g.count}x in ${g.rounds} rounds, won ${g.win_pct} %` : "thrown like this once"}; click: its rounds</span>`;
+}
+
 // --- drawing, playback, mouse ------------------------------------------------------------------------------------------
 function draw() {
   ctx.clearRect(0, 0, SIZE, SIZE);
@@ -478,7 +592,10 @@ function draw() {
   if (img) ctx.drawImage(img, 0, 0, SIZE, SIZE);
   ctx.fillStyle = "rgba(8,9,12,.35)";  // dim the radar a little so the data stands out
   ctx.fillRect(0, 0, SIZE, SIZE);
-  if (state.mode === "heatmap") drawHeat(); else if (state.mode === "search") drawSketch(); else drawOverlay();
+  if (state.mode === "heatmap") drawHeat();
+  else if (state.mode === "search") drawSketch();
+  else if (state.mode === "utility") drawUtil();
+  else drawOverlay();
 }
 
 let last = null;
@@ -518,7 +635,8 @@ canvas.addEventListener("mousemove", (e) => {
   const pt = canvasPoint(e), hit = nearest(pt), tip = $("tip");
   canvas.style.cursor = hit ? "pointer" : "";
   if (!hit) { tip.hidden = true; return; }
-  tip.innerHTML = state.mode === "heatmap" ? heatTip(hit) : state.mode === "search" ? esc(hit.text) : overlayTip(hit);
+  tip.innerHTML = state.mode === "heatmap" ? heatTip(hit) : state.mode === "search" ? esc(hit.text)
+    : state.mode === "utility" ? utilTip(hit) : overlayTip(hit);
   const box = $("view").getBoundingClientRect();
   tip.style.left = `${e.clientX - box.left + 14}px`;
   tip.style.top = `${e.clientY - box.top + 14}px`;
@@ -529,6 +647,7 @@ canvas.addEventListener("click", (e) => {
   if (state.mode === "search") { placeMark(canvasPoint(e)); return; }
   const hit = nearest(canvasPoint(e));
   if (!hit) return;
+  if (state.mode === "utility") { pickGroup(hit.p[12]); return; }
   if (state.mode === "heatmap") window.open(replayUrl(hit.p[3], hit.p[4], hit.p[6] - 2), "_blank");
   else { const r = state.ov.rounds[hit.i]; window.open(replayUrl(r.match_id, r.round, state.t - r.freeze_end_s - 2), "_blank"); }
 });
@@ -541,10 +660,27 @@ function setLevel(level) {
 $("levelbox").querySelectorAll("button").forEach((b) => b.onclick = () => setLevel(b.dataset.level));
 document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => setMode(b.dataset.mode));
 document.querySelectorAll("input[name=who]").forEach((r) => r.onchange = showWho);
+// Typing a name picks whose rounds it is: a name in the Player box means Player, in the Team box Team. Before, the
+// Player box showed even with Team ticked (a style hid nothing), and its name was quietly ignored.
+for (const [id, who] of [["f-player", "player"], ["f-team", "team"]]) {
+  $(id).addEventListener("input", () => {
+    const r = $("form").querySelector(`input[name=who][value=${who}]`);
+    if ($(id).value.trim() && !r.checked) { r.checked = true; showWho(); }
+  });
+}
 $("form").onsubmit = (e) => { e.preventDefault(); show(); };
-$("f-map").onchange = () => setMap($("f-map").value).then(draw);
+// A new map: what was shown for the old map is shown again for this one, without pressing Show again. A situation
+// search is not re-run (its sketch was drawn on the old map): its results are cleared instead.
+$("f-map").onchange = async () => {
+  const shown = { heatmap: state.heat, overlay: state.ov, utility: state.util }[state.mode];
+  await setMap($("f-map").value);
+  if (shown) { show(); return; }
+  if (state.mode === "search" && state.found) { state.found = null; $("sample").textContent = "Press Show to search this map."; }
+  draw();
+};
 for (const id of ["smooth", "gain"]) $(id).oninput = () => draw();
-for (const id of ["dots", "trails", "theirs"]) $(id).onchange = () => draw();
+for (const id of ["dots", "trails", "theirs", "u_lines"]) $(id).onchange = () => draw();
+$("u_rep").onchange = () => { if (state.util) showUtilInfo(state.ugroup); draw(); };
 $("play").onclick = () => (state.playing ? stop() : play());
 $("slider").oninput = () => { stop(); state.t = Number($("slider").value); draw(); };
 document.addEventListener("keydown", (e) => {
@@ -567,7 +703,7 @@ $("plsave").onclick = async () => {
   if (!name) { $("plmsg").textContent = "Give the playlist a name."; return; }
   const filters = {};
   for (const [k, v] of p.entries()) {
-    if (!["kind", "from_s", "to_s", "align", "max_rounds"].includes(k)) filters[k] = v;
+    if (!["kind", "from_s", "to_s", "align", "max_rounds", "types", "u_from", "u_to"].includes(k)) filters[k] = v;
   }
   const types = [...$("pltypes").querySelectorAll("input:checked")].map((i) => i.value);
   $("plmsg").textContent = types.length ? "Finding the flagged moments (this can take a little while)..." : "Saving...";

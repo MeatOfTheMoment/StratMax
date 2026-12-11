@@ -140,10 +140,65 @@
       return `<td${typeof v === "number" ? ' class="num"' : ""}>${inline(v, c)}</td>`;
     }).join("")}</tr>`).join("");
     const first = rows.slice(0, 60);
-    return `<table class="t">${head}${body(first)}</table>` +
+    const html = `<table class="t">${head}${body(first)}</table>` +
       (rows.length > 60 ? `<details><summary>${rows.length - 60} more rows</summary><table class="t">${head}${body(rows.slice(60))}</table></details>` : "") +
       (cols.length > shown.length ? `<p class="muted small">Also in each row: ${esc(cols.slice(14).map(words).join(", "))} (see Raw answer).</p>` : "");
+    const chart = barChart(rows, cols);
+    return chart ? `${chart}<details class="astable"><summary>Show as table</summary>${html}</details>` : html;
   }
+
+  // --- a table's numbers as bars (D-153) ------------------------------------------------------------------------------
+  // A table of a few named rows with numbers (areas, buy types, maps, players, situations) is drawn as horizontal
+  // bars, one number at a time (buttons pick which); the table stays under "Show as table". Lists you act on (matches,
+  // roster, notes, the watchlist) stay tables.
+  const NO_CHART = new Set(["list_demos", "list_players", "get_roster", "list_prospects", "@notes_list", "list_my_matches",
+    "get_want_list", "@presets_overview", "get_preset_status", "get_glossary", "list_zones", "list_playlists", "get_playlist",
+    "get_round_timeline", "get_round_snapshot", "@inbox_folders", "@faceit_missing", "get_mistake_log", "@setup_check",
+    "@connections", "@faceit_status", "@watch_status", "list_plays", "@team_settings", "@claude_connection", "@money_recheck"]);
+  const SKIP_COL = /(^n$|_n$|^id$|_id$|steamid|^rank$|^year$|season|^round$|^round_|^tick|_tick$|date|^played)/;
+  const PREFER = /(win|pct|percent|rate|rating|adr|kast|kd|grade|score|value|share|success|diff)/i;
+  const numOf = (v) => (isMetric(v) ? v.value : v);
+  const fmtNum = (v) => (Math.abs(v) >= 100 || Number.isInteger(v) ? String(Math.round(v * 10) / 10) : String(Math.round(v * 1000) / 1000));
+  function barChart(rows, cols) {
+    if ((tool && NO_CHART.has(tool.name)) || rows.length < 2 || rows.length > 40) return "";
+    const label = cols.find((c) => !SKIP_COL.test(c) && !/url|link|path|file/.test(c)
+      && rows.every((r) => r[c] == null || typeof r[c] === "string") && rows.filter((r) => r[c]).length >= rows.length * 0.8);
+    if (!label) return "";
+    const metrics = cols.filter((c) => c !== label && !SKIP_COL.test(c)
+      && rows.filter((r) => typeof numOf(r[c]) === "number" && Number.isFinite(numOf(r[c]))).length >= Math.max(2, rows.length * 0.6))
+      .sort((a, b) => Number(PREFER.test(b)) - Number(PREFER.test(a))).slice(0, 8);
+    if (!metrics.length) return "";
+    // the sample behind each bar (rules: every result says its sample size): an n, duels, rounds or matches column
+    const countCol = ["n", "duels", "rounds", "matches", "kills", "buys"].find((c) => cols.includes(c) && rows.some((r) => typeof numOf(r[c]) === "number"));
+    const sets = metrics.map((m, i) => {
+      const vals = rows.map((r) => numOf(r[m])).map((v) => (typeof v === "number" && Number.isFinite(v) ? v : null));
+      const ok = vals.filter((v) => v != null);
+      const lo = Math.min(0, ...ok), hi = Math.max(0, ...ok);
+      const pctCol = /pct|percent/.test(m) && lo >= 0 && hi <= 100;  // a percentage fills its bar at 100, not at the top value
+      const span = pctCol ? 100 : hi - lo || 1;
+      const bars = rows.map((r, j) => {
+        const v = vals[j];
+        const bar = v == null ? "" : `<i class="${v < 0 ? "neg" : "pos"}" style="left:${((Math.min(v, 0) - lo) / span) * 100}%;width:${Math.max(0.5, (Math.abs(v) / span) * 100)}%"></i>`;
+        const conf = (isMetric(r[m]) && r[m].confidence ? ` <span class="conf ${esc(r[m].confidence)}">${esc(r[m].confidence)}</span>` : "")
+          + (countCol && countCol !== m && numOf(r[countCol]) != null ? ` <span class="conf" title="${esc(words(countCol))}">n ${esc(numOf(r[countCol]))}</span>` : "")
+          + (isMetric(r[m]) && r[m].n != null && !countCol ? ` <span class="conf">n ${esc(r[m].n)}</span>` : "");
+        return `<div class="hbrow"><span class="hbl" title="${esc(r[label])}">${esc(r[label])}</span><span class="hbt">${lo < 0 ? `<b style="left:${(-lo / span) * 100}%"></b>` : ""}${bar}</span>` +
+          `<span class="hbv">${v == null ? "-" : esc(fmtNum(v))}${conf}</span></div>`;
+      }).join("");
+      return `<div class="hbset" data-m="${i}"${i ? " hidden" : ""}>${bars}</div>`;
+    }).join("");
+    const pick = metrics.length > 1
+      ? `<div class="tabs2 hbpick">${metrics.map((m, i) => `<button type="button" data-m="${i}"${i ? "" : ' class="on"'}>${esc(words(m))}</button>`).join("")}</div>`
+      : `<div class="muted small hbname">${esc(words(metrics[0]))}</div>`;
+    return `<div class="smbars">${pick}${sets}</div>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".hbpick button");
+    if (!b) return;
+    const box = b.closest(".smbars");
+    box.querySelectorAll(".hbpick button").forEach((x) => x.classList.toggle("on", x === b));
+    box.querySelectorAll(".hbset").forEach((x) => { x.hidden = x.dataset.m !== b.dataset.m; });
+  });
 
   function block(v, key, depth = 0) {
     if (Array.isArray(v)) {
@@ -185,12 +240,13 @@
   }
 
   // --- page -----------------------------------------------------------------------------------------------------------
-  function optionList() {
-    const n = STRATMAX_MENU.indexOf(section) + 1;
-    return `<div class="optlist">${section.options.map((o, j) => {
-      const href = o.page && !o.tools.length ? o.page : `/${section.id}?o=${o.id}`;
-      return `<a href="${href}" class="${option && option.id === o.id ? "on" : ""}${o.soon ? " soon" : ""}">${n}.${j + 1} ${esc(o.label)}</a>`;
-    }).join("")}</div>`;
+  // Adding demos asks nothing (it only adds); other changes say in words what they will do.
+  const ADDS = new Set(["ingest_demo", "ingest_inbox"]);
+  function plainConfirm(t, args) {
+    const head = option.label || words(t.name);
+    const lines = Object.entries(args).filter(([k]) => !(k in (option.fixed || {})))
+      .map(([k, v]) => `  ${words(k)}: ${SECRET.has(k) ? "(hidden)" : Array.isArray(v) ? v.join(", ") : v === true ? "yes" : v}`);
+    return `${head}\n\n${lines.join("\n") || "  (nothing to fill in)"}\n\nThis changes what StratMax has stored. Go ahead?`;
   }
 
   function showTool(t) {
@@ -198,7 +254,7 @@
     const props = t.schema.properties || {}, req = new Set(t.schema.required || []);
     const fields = Object.entries(props).filter(([k]) => !(k in (option.fixed || {}))).map(([k, p]) => field(k, p, req.has(k))).join("");
     $("toolbox").innerHTML = `
-      ${option.tools.length > 1 ? `<div class="tabs2">${option.tools.map((x) => `<button data-t="${esc(x.name)}" class="${x.name === t.name ? "on" : ""}">${esc(words(x.name))}${x.read_only ? "" : " (changes data)"}</button>`).join("")}</div>` : ""}
+      ${option.tools.length > 1 ? `<div class="tabs2">${option.tools.map((x) => `<button data-t="${esc(x.name)}" class="${x.name === t.name ? "on" : ""}">${esc((option.tab_labels || {})[x.name] || words(x.name))}${x.read_only ? "" : " (changes data)"}</button>`).join("")}</div>` : ""}
       <div class="desc">${esc(t.description || "")}</div>
       ${t.read_only ? "" : '<p class="changes">This changes stored data; StratMax asks before it does.</p>'}
       <form>${fields}<button type="submit" class="primary">${t.read_only ? "Show" : "Do it"}</button></form>
@@ -210,9 +266,10 @@
       const args = readForm(form, t);
       const missing = [...req].filter((k) => !(k in args));
       if (missing.length) { $("result").innerHTML = `<p class="err">Fill in: ${esc(missing.map(words).join(", "))}</p>`; return; }
-      const shown = Object.fromEntries(Object.entries(args).map(([k, v]) => [k, SECRET.has(k) ? "(hidden)" : v]));
-      if (!t.read_only && !confirm(`${words(t.name)}: this changes stored data. Go ahead?\n\n${JSON.stringify(shown, null, 1)}`)) return;
-      $("result").innerHTML = '<p class="spin">Working... (big reports can take a little while)</p>';
+      if (!t.read_only && !ADDS.has(t.name) && !confirm(plainConfirm(t, args))) return;
+      $("result").innerHTML = ADDS.has(t.name)
+        ? '<p class="spin">Adding demos: 20 to 40 seconds per map. The result shows here when it is done (the import also finishes if you leave this page; the Import button on the Demos page shows progress as it goes).</p>'
+        : '<p class="spin">Working... (big reports can take a little while)</p>';
       const url = new URLSearchParams({ o: option.id, t: t.name, ...Object.fromEntries(Object.entries(args).filter(([k, v]) => !(k in (option.fixed || {})) && !SECRET.has(k) && typeof v !== "object")) });
       history.replaceState(null, "", `/${section.id}?${url}`);
       try { $("result").innerHTML = renderResult(await callTool(t.name, args)); }
@@ -233,22 +290,44 @@
 
   function render() {
     section = STRATMAX_MENU.find((s) => s.id === secId);
+    const CARDS = (window.STRATMAX_CARDS || {})[secId];  // a page's own cards above its options (Demos, D-127)
     if (!section) { $("content").innerHTML = '<p class="err">No such page.</p>'; return; }
     document.title = `StratMax: ${section.title}`;
     option = section.options.find((o) => o.id === params.get("o")) || null;
-    let h = `<h1>${esc(section.title)}</h1>` + (option
-      ? ""
-      : `<p class="sub">The console menu's options, as screens. Pick one here or on the left.</p>${optionList()}`);
+    const moved = ((window.STRATMAX_MOVED || {})[secId] || {})[params.get("o")];
+    if (!option && moved) { location.replace(`/${moved}${location.search}`); return; }  // an old link (D-131)
+    const folded = ((window.STRATMAX_FOLDED || {})[secId] || {})[params.get("o")];
+    if (!option && folded) {  // an option folded into another one of this page (D-145): open it on that tool
+      const p = new URLSearchParams(location.search);
+      p.set("o", folded[0]);
+      p.set("t", folded[1]);
+      location.replace(`${location.pathname}?${p}`);
+      return;
+    }
+    const shown = section.options.filter((o) => !o.hidden && !o.soon);
+    if (!option && !CARDS && shown.length) {  // no page of its own: open its first sub-tab (D-153)
+      const first = shown[0];
+      location.replace(first.page || `/${section.id}?o=${first.id}`);
+      return;
+    }
+    if (option && option.page && !option.tools.length && !option.cards) { location.replace(option.page); return; }
+    const icon = (n) => (window.SMIcon ? window.SMIcon(n) : "");
+    let h = option
+      ? `<h1 class="pagehead">${icon(option.icon || section.icon)}${esc(option.label)}</h1>`
+      : `<h1 class="pagehead">${icon((shown[0] || {}).icon || section.icon)}${esc((shown[0] || {}).label || section.title)}</h1><div id="cards"></div>`;
     if (option) {
-      h += `<p class="sub">${esc(option.label)} <span class="muted">(hover a field to see what it means)</span></p>`;
+      h += `<p class="sub">${option.about ? `${esc(option.about)}. ` : ""}<span class="muted">Hover a field to see what it means.</span></p>`;
       if (option.soon) h += `<div class="toolbox"><p>Not on a page yet: use ${esc(option.soon)} for now.</p></div>`;
       else {
         if (option.page) h += `<p><a href="${esc(option.page)}">Open ${esc(option.label)}</a></p>`;
         if (option.hint) h += `<p class="muted">${esc(option.hint)}</p>`;
+        if (option.cards) h += '<div id="cards"></div>';  // an option shown as the page's own cards (D-128)
         if (option.tools.length) h += '<div class="toolbox" id="toolbox"></div>';
       }
     }
     $("content").innerHTML = h;
+    if (CARDS && !option) CARDS($("cards"));
+    if (option && option.cards && (window.STRATMAX_CARDS || {})[option.cards]) window.STRATMAX_CARDS[option.cards]($("cards"));
     if (option && option.tools.length && !option.soon) {
       showTool(option.tools.find((x) => x.name === params.get("t")) || option.tools[0]);
     }

@@ -699,6 +699,30 @@ $("map").onchange = () => loadMap($("map").value);
 $("levelbox").querySelectorAll("button").forEach((b) => b.onclick = () => setLevel(b.dataset.level));
 $("undo").onclick = undo;
 $("save").onclick = save;
+// --- import and export of zone files (D-123) ------------------------------------------------------------------------
+$("zexport").onclick = () => {
+  if (S.dirty.zones && !confirm("Export the saved zone file? Your unsaved zone changes are not in it (save first to include them).")) return;
+  location.href = `/api/editor/${encodeURIComponent(S.map)}/zones/export`;
+};
+$("zimport").onclick = () => {
+  if (S.dirty.zones && !confirm("Importing replaces the zones you are editing (unsaved changes too; Undo brings them back). Go on?")) return;
+  $("zfile").value = "";
+  $("zfile").click();
+};
+$("zfile").onchange = async () => {
+  const f = $("zfile").files[0];
+  if (!f) return;
+  if (f.size > 1_000_000) { status("That file is larger than 1 MB: not a zone file.", true); return; }
+  try {
+    status("Reading the zone file...");
+    const res = await api(`/api/editor/${encodeURIComponent(S.map)}/zones/import`, { text: await f.text() });
+    if (S.mode !== "zones") $("modes").querySelector('[data-mode="zones"]').click();
+    change("zones", () => { S.doc = res.doc; S.sel = null; S.drawing = null; });
+    const pv = res.preview;
+    status(`Imported ${res.zones} drawn zones and ${res.places} place names from ${f.name}. Not saved yet: check them on the map, then Save changes.` +
+      (pv && pv.positions ? ` ${Math.round((pv.share || 0) * 100)} % of stored positions would change zone.` : ""));
+  } catch (e) { status(`Import failed: ${e.message}`, true); }
+};
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || !$("dialog").hidden) return;
   if ((e.ctrlKey || e.metaKey) && e.key === "z") { e.preventDefault(); undo(); }

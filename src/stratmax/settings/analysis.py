@@ -114,6 +114,28 @@ class Review(_S):
     overlay_max_rounds: int = 30
     app_close_grace_s: float = 10.0
     app_first_page_s: float = 120.0
+    utility_throw_tolerance: float = 120.0
+    utility_land_tolerance: float = 150.0
+    utility_max_throws: int = 3000
+
+
+class Leaderboard(_S):
+    min_rounds: int = 60
+
+
+class MatchReport(_S):
+    upset_ratio: float = 0.6
+    streak_min: int = 3
+
+
+class Tactics(_S):
+    times: list[float] = [10.0, 20.0, 30.0]
+    position_cap: float = 1200.0
+    utility_cap: float = 600.0
+    threshold: float = 0.40
+    by_site: bool = True
+    min_rounds: int = 3
+    max_rounds: int = 300
 
 
 class AnalysisSettings(_S):
@@ -127,6 +149,9 @@ class AnalysisSettings(_S):
     shared_history: SharedHistory = SharedHistory()
     fit: Fit = Fit()
     review: Review = Review()
+    leaderboard: Leaderboard = Leaderboard()
+    match_report: MatchReport = MatchReport()
+    tactics: Tactics = Tactics()
 
 
 class SimpleBuyTypes(_S):
@@ -161,6 +186,46 @@ def _load(model: type[_S], path: Path) -> _S:
 
 def load_analysis(config_dir: Path) -> AnalysisSettings:
     return _load(AnalysisSettings, config_dir / "analysis.yaml")
+
+
+class VetoStep(_S):
+    who: str  # first / second: the team that bans first, or the other
+    action: str  # ban / pick
+
+
+class Veto(_S):
+    """config/veto.yaml (Phase 14, D-143): veto sequences, the default map pool and how maps are scored."""
+
+    pool_checked: str = ""
+    default_pool: list[str] = ["de_dust2", "de_mirage", "de_nuke", "de_ancient", "de_inferno", "de_anubis", "de_cache"]
+    formats: dict[str, list[VetoStep]] = {
+        "bo1": [VetoStep(who=w, action="ban") for w in ("first", "second") * 3],
+        "bo3": [
+            VetoStep(who=w, action=a)
+            for w, a in (
+                ("first", "ban"),
+                ("second", "ban"),
+                ("first", "pick"),
+                ("second", "pick"),
+                ("first", "ban"),
+                ("second", "ban"),
+            )
+        ],
+    }
+    prior_rounds: float = 40.0
+    prior_matches: float = 6.0
+    faceit_scale: float = 0.35
+    pool_bonus: float = 0.02
+    thin_rounds: int = 24
+    thin_penalty: float = 0.03
+    their_demo_min_rounds: int = 24
+    their_pick_min_matches: int = 2
+
+
+def load_veto(config_dir: Path) -> Veto:
+    """config/veto.yaml; the defaults when the file is missing (an installed copy made before Phase 14)."""
+    path = config_dir / "veto.yaml"
+    return _load(Veto, path) if path.is_file() else Veto()
 
 
 def load_buy_types(config_dir: Path) -> BuyTypes:

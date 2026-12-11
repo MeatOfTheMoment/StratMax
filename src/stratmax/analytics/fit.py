@@ -148,7 +148,7 @@ def open_zones(
     j = mine.join(used, on="zone", how="left").filter(pl.col("top").fill_null(0.0) < others_below)
     return [
         {"zone": z, "share": round(s, 3), "rounds": int(r)}
-        for z, s, r in j.sort("share", descending=True).select("zone", "share", "rounds").iter_rows()
+        for z, s, r in j.sort(["share", "zone"], descending=[True, False]).select("zone", "share", "rounds").iter_rows()
     ]
 
 
@@ -250,7 +250,7 @@ def trial_plan(
     thin = [f"{m['map']} ({m['rounds']} rounds seen)" for m in maps if not enough(m["rounds"])]
     if thin:
         plan.append("scrim both sides on the maps hardly seen, most important first: " + ", ".join(thin))
-    for c in sorted(conflicts, key=lambda c: -c["overlap"])[:3]:  # the report lists them all
+    for c in sorted(conflicts, key=lambda c: (-c["overlap"], c["map"], c["side"], str(c["with"])))[:3]:  # all in report
         plan.append(
             f"{c['map']} {c['side']}: sets up in the same places as {c['with']} (overlap {c['overlap']:.0%}, "
             f"n={c['n']}): agree who plays where, then check if both still work"

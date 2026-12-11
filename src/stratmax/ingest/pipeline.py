@@ -496,6 +496,7 @@ class Ingestor:
             if t == "match_scopes" and keep_scopes_for:
                 continue
             con.execute(f"DELETE FROM {t} WHERE match_id = ?", [match_id])  # noqa: S608
+        con.execute("DELETE FROM faceit_matches WHERE match_id = ?", [match_id])  # D-121: `faceit sync` links again
         con.execute("DELETE FROM matches WHERE match_id = ?", [match_id])
 
     def _write_match(

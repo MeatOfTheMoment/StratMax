@@ -1,6 +1,6 @@
 [project]
 name = "stratmax"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local CS2 demo analysis with an MCP server"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -24,6 +24,11 @@ dependencies = [
     "typer>=0.16",
     "pillow>=11",
     "mcp[cli]==2.3.0",
+    # Built-in AI chat (Phase 10, D-133): Claude API, OpenAI-compatible providers (incl. local), Claude Code
+    "anthropic>=2.17,<3",
+    "openai>=3.63,<4",
+    "claude-agent-sdk>=0.2.189",
+    "markdown-it-py>=4.3",  # documents the chat makes (D-138); already installed with typer/rich
 ]
 
 [project.scripts]

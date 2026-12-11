@@ -241,19 +241,20 @@ def positioning_report(app: App, player: str, q: Query) -> dict[str, Any]:
         if lost.height:
             f = _factors(lost, c)
             blk["in_lost_duels"] = f
-            top = sorted(((k, v) for k, v in f.items() if v), key=lambda kv: -kv[1])[:2]
+            top = sorted(((k, v) for k, v in f.items() if v), key=lambda kv: (-kv[1], kv[0]))[:2]
             if top:
                 blk["observation"] = (
                     f"lost {lost.height} of {blk['won'] + blk['lost']} decided duels here; "
                     + "; ".join(f"in {v} {words[k]}" for k, v in top)
                 )
         zones.append(blk)
-    zones.sort(key=lambda r: -r["duels"])
+    zones.sort(key=lambda r: (-r["duels"], r["zone"]))  # ties: by zone id (D-150)
     rated = [z for z in zones if z["win_pct"] is not None and z["won"] + z["lost"] >= c.min_duels_for_spot]
     overall = _zone_block(mine, a)["win_pct"] or 0.0
     # best / worst = clearly above / below the player's own overall duel win rate on this map
-    best = sorted((z for z in rated if z["win_pct"] > overall), key=lambda z: -z["win_pct"])[:3]
-    worst = sorted((z for z in rated if z["win_pct"] < overall), key=lambda z: z["win_pct"])[:3]
+    best = sorted((z for z in rated if z["win_pct"] > overall), key=lambda z: (-z["win_pct"], -z["duels"], z["zone"]))
+    worst = sorted((z for z in rated if z["win_pct"] < overall), key=lambda z: (z["win_pct"], -z["duels"], z["zone"]))
+    best, worst = best[:3], worst[:3]
     # deaths, trades and round results by zone (all deaths and kills, not only duels)
     fr = load_frames(app.layout, matches, ("kills",), app.timeout)
     zs, _ = _positions(a, fr, sid)
@@ -368,8 +369,24 @@ DUEL_FIELDS = (
 )
 
 
-def zone_performance(app: App, who: str, q: Query, zone: str) -> dict[str, Any]:
-    """Every duel in one zone for a player, or for a team's players, with all context fields."""
+def zone_performance(
+    app: App,
+    who: str,
+    q: Query,
+    zone: str,
+    *,
+    player: str | None = None,
+    round_num: int | None = None,
+    result: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> dict[str, Any]:
+    """Every duel in one zone for a player, or for a team's players, with all context fields.
+
+    `player` (one of a team's players) and `round_num` narrow the duels the summary is about; `result` (won, lost,
+    other) and `limit`/`offset` only pick which duels are listed, so a long list can be read a page at a time
+    (`duels_listed` says which part and `next_offset` where the next page starts). No limit lists them all.
+    """
     from stratmax.services.teams import resolve_team
 
     a = Analysis(app)
@@ -398,14 +415,30 @@ def zone_performance(app: App, who: str, q: Query, zone: str) -> dict[str, Any]:
         subject = {"team": {"name": tname}}
     if q.side and rows.height:
         rows = rows.filter(pl.col("side") == q.side.upper())
+    if player:
+        psid, pname = a.resolve_player(player)
+        rows = rows.filter(pl.col("steamid") == psid)
+        subject["only_player"] = {"steamid": str(psid), "name": pname}
+    if round_num is not None:
+        rows = rows.filter(pl.col("round_num") == int(round_num))
     if rows.height == 0:
         raise AnalysisError(f"no duels in {zm.display_name(zid)} for these filters")
     names = _player_names(a, rows["opponent"].unique().to_list() + rows["steamid"].unique().to_list())
     from stratmax.services.core import demo_rounds
 
-    cs2_rounds = demo_rounds(app, rows["match_id"].unique().to_list())
+    listed = rows
+    if result:
+        res_key = result.strip().lower()
+        if res_key not in ("won", "lost", "other"):
+            raise AnalysisError(f"result must be won, lost or other, not {result!r}")
+        listed = rows.filter(pl.col("result") == res_key)
+    listed = listed.sort("match_id", "round_num", "start_tick")
+    total = listed.height
+    offset = max(int(offset or 0), 0)
+    page = listed.slice(offset, limit) if limit is not None else listed.slice(offset)
+    cs2_rounds = demo_rounds(app, page["match_id"].unique().to_list()) if page.height else {}
     duels = []
-    for r in rows.sort("match_id", "round_num", "start_tick").to_dicts():
+    for r in page.to_dicts():
         d = {k: r.get(k) for k in DUEL_FIELDS if k in r}
         d["round"] = d.pop("round_num")
         d["cs2_round"] = cs2_rounds.get((d["match_id"], d["round"]))
@@ -421,10 +454,37 @@ def zone_performance(app: App, who: str, q: Query, zone: str) -> dict[str, Any]:
         "zone": {"zone": zid, "zone_name": zm.display_name(zid)},
         "summary": _zone_block(rows, a),
         "in_lost_duels": _factors(rows.filter(pl.col("result") == "lost"), c),
+        "by_player": _by_player(rows, a, names),
+        "duels_listed": {
+            "result": result.strip().lower() if result else "all",
+            "total": total,
+            "offset": offset,
+            "shown": len(duels),
+            "next_offset": offset + len(duels) if offset + len(duels) < total else None,
+        },
         "duels": duels,
     }
     used = matches.filter(pl.col("match_id").is_in(rows["match_id"].unique().to_list()))
     return a.envelope(q, used, rows.select("match_id", "round_num").n_unique(), body, [READING])
+
+
+def _by_player(rows: pl.DataFrame, a: Analysis, names: dict[int, str]) -> list[dict[str, Any]]:
+    """Each player's duels in the zone (won/lost, win %, lost duels without trade support or where the opponent hit
+    first), most duels first."""
+    out = []
+    for (sid,), g in rows.group_by("steamid"):
+        b = _zone_block(g, a)
+        f = _factors(g.filter(pl.col("result") == "lost"), a.cfg.duels)
+        out.append(
+            {
+                "player": names.get(int(sid)),
+                "steamid": str(sid),
+                **{k: b[k] for k in ("duels", "won", "lost", "win_pct", "confidence", "damage_dealt", "rounds")},
+                "lost_no_trade_support": f.get("no_trade_support"),
+                "lost_opponent_hit_first": f.get("opponent_hit_first"),
+            }
+        )
+    return sorted(out, key=lambda x: (-x["duels"], x["player"] or ""))
 
 
 def _player_names(a: Analysis, ids: list) -> dict[int, str]:

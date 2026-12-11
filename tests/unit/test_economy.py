@@ -187,6 +187,24 @@ def test_money_checks_flag_unexplained_money():
     assert "100->300" in bad["detail"][0]
 
 
+def test_money_checks_count_each_dead_terrorist_once_and_stop_at_the_money_limit():
+    """D-149: a Terrorist who dies twice pays the CTs once; players at $16,000 get less and don't fail a check."""
+    rounds, pr, kills, bomb = _match()
+    again = kills.filter(pl.col("victim_steamid") == 24).with_columns(tick=pl.lit(700), attacker_steamid=pl.lit(24))
+    kills = pl.concat([kills, again.cast(kills.schema)])  # round 1: player 24 dies a second time (a reconnect)
+    at_limit = (pl.col("round_num") == 1) & pl.col("steamid").is_in([10, 11])
+    pr = pr.with_columns(
+        money_before_end=pl.when(at_limit).then(16000).otherwise(None),
+        money_end=pl.when(at_limit).then(16000).otherwise(pl.col("money_end")),
+        post_round_payment=pl.when(at_limit).then(0).otherwise(pl.col("post_round_payment")),
+        in_round_income=pl.when(at_limit & (pl.col("steamid") == 10)).then(200).otherwise(pl.col("in_round_income")),
+    )
+    c = money_checks(rounds, pr, kills, bomb, RULES, 24)
+    post = c.filter(pl.col("check_name") == "ct_post_round_payment").sort("round_num")
+    assert post["expected"].to_list() == ["250", "100"] and post["ok"].all()
+    assert c.filter(pl.col("check_name") == "kill_rewards")["ok"].all()  # 900 expected, 200 paid up to the limit
+
+
 # --- full buy types ---------------------------------------------------------------------------------------------
 
 

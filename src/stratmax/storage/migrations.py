@@ -116,6 +116,38 @@ CREATE TABLE playlist_items (
 );
 """
 
+MIGRATION_8 = """
+-- Phase 6b (D-121): the FACEIT match a stored demo belongs to, checked against its players and map.
+-- Kept when a match is re-ingested (not in MATCH_TABLES); removed with the match.
+CREATE TABLE faceit_matches (
+    match_id VARCHAR PRIMARY KEY,
+    faceit_match_id VARCHAR,
+    competition_id VARCHAR,
+    competition_name VARCHAR,
+    competition_type VARCHAR,       -- championship / matchmaking / ...
+    organizer_id VARCHAR,
+    region VARCHAR,
+    started_at TIMESTAMP,           -- UTC
+    finished_at TIMESTAMP,
+    best_of INTEGER,
+    match_round INTEGER,
+    match_group INTEGER,
+    map_pick VARCHAR,               -- voting.map.pick: the map played (FACEIT gives no ban order)
+    team_a_faction VARCHAR,         -- faction1 / faction2: which FACEIT faction is our team A
+    faction1_id VARCHAR,
+    faction1_name VARCHAR,
+    faction2_id VARCHAR,
+    faction2_name VARCHAR,
+    winner VARCHAR,                 -- faction1 / faction2
+    score1 INTEGER,
+    score2 INTEGER,
+    demo_urls VARCHAR,              -- JSON list
+    faceit_url VARCHAR,
+    shared_players INTEGER,
+    fetched_at TIMESTAMP
+);
+"""
+
 MIGRATIONS: dict[int, str] = {
     1: """
 CREATE TABLE schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR);
@@ -362,4 +394,5 @@ CREATE TABLE inbox_seen (
     5: MIGRATION_5,
     6: MIGRATION_6,
     7: MIGRATION_7,
+    8: MIGRATION_8,
 }

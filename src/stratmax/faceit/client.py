@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from stratmax.storage import catalog
+
 BASE_URL = "https://open.faceit.com/data/v4"
 MAX_BYTES = 32 * 1024 * 1024  # replies are untrusted input: refuse anything absurdly large
 
@@ -75,9 +77,14 @@ class ReplyCache:
         return con
 
     def get(self, url: str, ttl: float, now: float) -> bytes | None:
+        row = self.row(url)
+        return row[1] if row and 0 <= now - row[0] < ttl else None
+
+    def row(self, url: str) -> tuple[float, bytes] | None:
+        """(fetched_at, body) of the stored reply, however old."""
         with closing(self._open()) as con:
             row = con.execute("SELECT fetched_at, body FROM replies WHERE url = ?", [url]).fetchone()
-        return row[1] if row and 0 <= now - row[0] < ttl else None
+        return (float(row[0]), row[1]) if row else None
 
     def put(self, url: str, body: bytes, now: float) -> None:
         with closing(self._open()) as con, con:
@@ -95,6 +102,10 @@ class FaceitClient:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.time
     last_headers: dict[str, str] = field(default_factory=dict, repr=False)
+    refresh: bool = False  # ask FACEIT again even when a cached reply is young enough (a Refresh button)
+    oldest_at: float | None = field(default=None, repr=False)  # fetch time of the oldest reply used so far
+    last_at: float | None = field(default=None, repr=False)  # fetch time of the last reply given out
+    stale: int = field(default=0, repr=False)  # replies given from the cache because FACEIT failed
 
     def __post_init__(self) -> None:
         # A key pasted with a line break or spaces must not break (or inject) a header.
@@ -110,15 +121,42 @@ class FaceitClient:
         return f"{BASE_URL}/{'/'.join(parts)}" + (f"?{urllib.parse.urlencode(q)}" if q else "")
 
     def get(self, path: str, params: dict[str, Any] | None = None, ttl: float = 0.0) -> dict[str, Any]:
-        """One reply as a dict; from the cache when it is younger than `ttl` seconds."""
+        """One reply as a dict; from the cache when it is younger than `ttl` seconds (unless `refresh`). When FACEIT
+        cannot be reached or is busy, an older cached reply is used instead and counted in `stale`."""
         url = self.url(path, params)
-        if self.cache and ttl > 0 and (hit := self.cache.get(url, ttl, self.clock())) is not None:
-            return _json(hit)
-        body = self._fetch(url)
+        now = self.clock()
+        row = self.cache.row(url) if self.cache and ttl > 0 else None
+        if row and not self.refresh and 0 <= now - row[0] < ttl:
+            self._used(row[0])
+            return _json(row[1])
+        try:
+            body = self._fetch(url)
+        except FaceitError as exc:
+            if row and (exc.status is None or exc.status == 429 or exc.status >= 500):
+                self.stale += 1
+                self._used(row[0])
+                return _json(row[1])
+            raise
         data = _json(body)
         if self.cache and ttl > 0:
-            self.cache.put(url, body, self.clock())
+            self.cache.put(url, body, now)
+        self._used(now)
         return data
+
+    def _used(self, fetched_at: float) -> None:
+        self.last_at = fetched_at
+        self.oldest_at = fetched_at if self.oldest_at is None else min(self.oldest_at, fetched_at)
+
+    def data_age_note(self) -> str | None:
+        """How old the FACEIT data shown is, in words, for a page's notes."""
+        if self.oldest_at is None:
+            return None
+        mins = max(0, int((self.clock() - self.oldest_at) // 60))
+        age = "just now" if mins < 2 else f"{mins} minutes ago" if mins < 120 else f"{mins // 60} hours ago"
+        if mins >= 48 * 60:
+            age = f"{mins // 1440} days ago"
+        note = f"FACEIT data kept on this computer, the oldest part from {age} (Refresh asks FACEIT again)"
+        return note + (f"; FACEIT could not be reached, so {self.stale} older replies were used" if self.stale else "")
 
     def pages(
         self, path: str, params: dict[str, Any] | None = None, limit: int = 100, ttl: float = 0.0, max_items: int = 5000
@@ -135,6 +173,7 @@ class FaceitClient:
     def _fetch(self, url: str) -> bytes:
         headers = {"Authorization": f"Bearer {self.key}", "Accept": "application/json", "User-Agent": "stratmax"}
         for attempt in range(1, self.max_tries + 1):
+            catalog.release_shared()  # don't hold the database file while waiting on FACEIT (D-147)
             r = self.transport(url, headers, self.timeout)
             self.last_headers = r.headers
             if r.status == 200:

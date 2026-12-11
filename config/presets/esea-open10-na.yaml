@@ -4,6 +4,7 @@
 id: esea-open10-na
 name: ESEA Open10 NA
 tier: division                # tier1 or division
+level: 1                     # skill level, lowest first: the order on the Benchmarks page
 division: ESEA Open10
 region: NA
 source: faceit         # hltv-manual or faceit (Phase 6)
@@ -12,5 +13,5 @@ rules:
   max_maps_per_team_per_map: 4  # newest N maps per team per map, so one team can't dominate the benchmark
   patch_cutoff: null           # YYYY-MM-DD: leave out matches before a patch or map rework (see config/patches.yaml)
 teams: all                     # all, or a list of team names to include
-scouting: []                   # teams whose full habit/scouting profiles may be built from these demos (CLAUDE.md)
+scouting: []                   # teams whose full habit/scouting views may be built from these demos (set them in the app: Benchmarks > Setup steps)
 min_player_rounds: 20          # a player needs this many rounds on the map to count in the benchmark

@@ -99,8 +99,11 @@ def project(tmp_path, settings):
     shutil.copytree(REPO / "config", root / "config")
     (root / "mapdata" / "de_nuke").mkdir(parents=True)
     (root / "mapdata" / "de_nuke" / "zones@2026-11-19.yaml").write_text(TEXT, encoding="utf-8")
-    shutil.copy(REPO / "mapdata" / "de_nuke" / "jumps@2026-11-20.yaml", root / "mapdata" / "de_nuke")
-    shutil.copy(REPO / "mapdata" / "de_nuke" / "low_contrast.yaml", root / "mapdata" / "de_nuke")
+    fixtures = (
+        REPO / "tests" / "fixtures" / "mapdata" / "de_nuke"
+    )  # not the repo's own map files (users draw their own)
+    shutil.copy(fixtures / "jumps@2026-11-20.yaml", root / "mapdata" / "de_nuke")
+    shutil.copy(fixtures / "low_contrast.yaml", root / "mapdata" / "de_nuke")
     return App(settings.model_copy(update={"project_root": root}))
 
 
@@ -185,3 +188,48 @@ def test_saving_needs_the_page_token(project):
     assert bad.status_code == 400 and "not a zone" in bad.json()["error"]
     assert client.get("/api/editor/de_nuke").json()["low_contrast"] == [{"zone": "blue", "why": None}]
     assert client.get("/api/editor/..%2Fsecret").status_code in (400, 404)
+
+
+def test_export_then_import_round_trips_and_writes_nothing(project):
+    folder = project.settings.project_root / "mapdata" / "de_nuke"
+    name, text = ME.export_zones(project, "nuke")
+    assert name == "stratmax-de_nuke-zones-2026-11-19.yaml" and text == TEXT
+    before = sorted(f.name for f in folder.iterdir())
+    res = ME.import_zones(project, "de_nuke", text)
+    assert res["zones"] == 1 and res["places"] == 2 and res["doc"]["polygons"][0]["name"] == "Blue"
+    assert sorted(f.name for f in folder.iterdir()) == before  # shown as unsaved changes, never saved by itself
+    st = ME.editor_state(project, "nuke")
+    ME.save_zones(project, "nuke", res["doc"], st["zones"]["version"])  # saving it works like any edit
+    with pytest.raises(ConfigError, match="no zone file"):
+        ME.export_zones(project, "mirage")
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("", "empty"),
+        ("map: de_nuke\nplaces: [unclosed", "not a readable YAML"),
+        ("!!python/object/apply:os.system ['echo hi']", "not a readable YAML"),  # safe_load only
+        ("just text", "not a StratMax zone file"),
+        (TEXT.replace("map: de_nuke", "map: de_mirage"), "for de_mirage, not de_nuke"),
+        (TEXT.replace("z: [-480, -150]", "z: [low, high]"), "cannot read"),
+        ("# x\n" * 300_000, "larger than 1 MB"),
+    ],
+)
+def test_import_refuses_files_that_are_not_zone_files(project, text, message):
+    with pytest.raises(ConfigError, match=message):
+        ME.import_zones(project, "nuke", text)
+
+
+def test_import_and_export_requests(project):
+    client = TestClient(make_app(project, token="tok"), base_url="http://127.0.0.1")
+    got = client.get("/api/editor/de_nuke/zones/export")
+    assert got.status_code == 200 and got.text == TEXT
+    assert 'filename="stratmax-de_nuke-zones-2026-11-19.yaml"' in got.headers["content-disposition"]
+    assert client.get("/api/editor/de_mirage/zones/export").status_code == 404
+    url = "/api/editor/de_nuke/zones/import"
+    assert client.post(url, json={"text": TEXT}).status_code == 403  # same token rules as saving
+    ok = client.post(url, json={"text": TEXT}, headers={"X-StratMax-Token": "tok"})
+    assert ok.status_code == 200 and ok.json()["zones"] == 1
+    bad = client.post(url, json={"text": "just text"}, headers={"X-StratMax-Token": "tok"})
+    assert bad.status_code == 400 and "not a StratMax zone file" in bad.json()["error"]

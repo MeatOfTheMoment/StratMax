@@ -23,6 +23,7 @@ from urllib.parse import urlparse
 
 from stratmax.services.analysis import AnalysisError
 from stratmax.services.core import App
+from stratmax.storage import catalog
 
 log = logging.getLogger("stratmax.updates")
 API = "https://api.github.com/repos/{repo}/releases/latest"
@@ -59,6 +60,7 @@ def _get(url: str, timeout: float = 15) -> bytes:
     if urlparse(url).scheme != "https" or urlparse(url).hostname not in ALLOWED_HOSTS:
         raise AnalysisError(f"refusing to download from {urlparse(url).hostname}")
     headers = {"User-Agent": USER_AGENT, "Accept": "application/vnd.github+json"}
+    catalog.release_shared()  # don't hold the database file while waiting on GitHub (D-147)
     req = urllib.request.Request(url, headers=headers)  # noqa: S310 (https to GitHub only, checked above)
     with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310
         if urlparse(r.geturl()).hostname not in ALLOWED_HOSTS:

@@ -2,7 +2,8 @@
 
 A file is taken only when it has an ingestible type, no browser partial-download suffix, and its size and
 modification time did not change across a wait of `stable_seconds` (one-shot) or across two polls (watch).
-It is copied into data/incoming before parsing; failures move the copy to data/quarantine.
+It is copied into data/incoming before parsing; failures move the copy to data/quarantine. Once every demo in it
+is stored, the original is removed (D-128).
 """
 
 from __future__ import annotations
@@ -210,8 +211,13 @@ class Inbox:
         if report.ok:
             copy.unlink(missing_ok=True)
             self._mark(c, "ingested", sha, "; ".join(o.status for o in report.outcomes))
-            if self.settings.inbox.after_ingest == "delete":
-                c.path.unlink(missing_ok=True)
+            # D-128: the original goes once every demo in it is stored (StratMax keeps its own compressed copy)
+            from dataclasses import asdict
+
+            from stratmax.ingest.originals import remove_if_stored
+
+            done = {"error": report.error, "skipped": report.skipped, "files": [asdict(o) for o in report.outcomes]}
+            report.notes.append(remove_if_stored(self.layout, self.ing.timeout, c.path, done))
         else:
             q = self.layout.quarantine / copy.name
             shutil.move(copy, q)

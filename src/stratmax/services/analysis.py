@@ -22,7 +22,7 @@ from stratmax.queries.load import (
     grenade_throws,
     load_frames,
     norm_map,
-    position_samples,
+    position_samples_many,
     select_matches,
 )
 from stratmax.services.core import App, NotFound, resolve_match_id
@@ -50,6 +50,7 @@ class Query:
     match_type: str | None = None
     match: str | None = None
     scope: str = SCOPE_DEFAULT
+    match_ids: tuple[str, ...] = ()  # only these matches (e.g. one season's, D-145); `match` wins when both are set
 
     def check(self) -> None:
         if self.side and self.side.upper() not in SIDES:
@@ -61,12 +62,16 @@ class Query:
             )
 
     def as_dict(self) -> dict[str, Any]:
-        return {k: v for k, v in self.__dict__.items() if v is not None and k != "scope"}
+        out = {k: v for k, v in self.__dict__.items() if v is not None and k not in ("scope", "match_ids")}
+        if self.match_ids:
+            out["matches"] = len(self.match_ids)
+        return out
 
 
 class Analysis:
     def __init__(self, app: App):
         self.app = app
+        self.scout_notes: list[str] = []
 
     @cached_property
     def cfg(self) -> AnalysisSettings:
@@ -83,7 +88,7 @@ class Analysis:
     # --- selection ------------------------------------------------------------------------------------------
     def match_filter(self, q: Query) -> MatchFilter:
         q.check()
-        ids = (resolve_match_id(self.app, q.match),) if q.match else ()
+        ids = (resolve_match_id(self.app, q.match),) if q.match else tuple(q.match_ids)
         return MatchFilter(scope=q.scope, map_name=norm_map(q.map_name), match_type=q.match_type, match_ids=ids)
 
     def matches(self, q: Query) -> pl.DataFrame:
@@ -91,6 +96,32 @@ class Analysis:
         if m.height == 0:
             raise AnalysisError(f"no stored matches fit: {self.match_filter(q).describe()}")
         return m
+
+    def team_matches(self, q: Query, team: str) -> pl.DataFrame:
+        """The matches for a view of one team: `matches(q)`, and in the default scope also the benchmark demos of a
+        team that a preset scouts (D-132); `scout_notes` then says how many. My team never uses benchmark demos."""
+        from dataclasses import replace
+
+        from stratmax.services.myteam import MyTeamView
+        from stratmax.services.scouting import scouted_matches
+
+        if q.scope != SCOPE_DEFAULT or MyTeamView(self.app).is_my_team(team):
+            return self.matches(q)
+        name, by_preset = scouted_matches(self.app, team)
+        f = self.match_filter(q)
+        extra = sorted({m for ids in by_preset.values() for m in ids if not f.match_ids or m in f.match_ids})
+        base = select_matches(self.app.layout, f, self.app.timeout)
+        if extra:
+            more = select_matches(self.app.layout, replace(f, scope="all", match_ids=tuple(extra)), self.app.timeout)
+            if more.height:
+                base = pl.concat([base, more.filter(~pl.col("match_id").is_in(base["match_id"].to_list()))])
+                self.scout_notes = [
+                    f"{more.height} benchmark matches of {name} included: scouted in {', '.join(sorted(by_preset))} "
+                    "(config/presets, scouting:)"
+                ]
+        if base.height == 0:
+            raise AnalysisError(f"no stored matches fit: {f.describe()}")
+        return base
 
     def resolve_player(self, ref: str) -> tuple[int, str]:
         ref = ref.strip()
@@ -364,7 +395,7 @@ def compare(app: App, player_a: str, player_b: str, q: Query | None = None) -> d
 
 def _positions(a: Analysis, fr: Frames, sid: int | None) -> tuple[pl.DataFrame, dict[str, ZoneMap]]:
     every = a.cfg.timings.sample_every_ticks
-    parts = [position_samples(a.app.layout, mid, every, a.app.timeout) for mid in fr.match_ids]
+    parts = position_samples_many(a.app.layout, list(fr.match_ids), every, a.app.timeout)
     samples = (
         pl.concat([p for p in parts if p.height], how="diagonal_relaxed")
         if any(p.height for p in parts)
@@ -515,6 +546,9 @@ def player_profile(app: App, player: str, q: Query) -> dict[str, Any]:
         "tendency": habits.tendency(int(row["opening_attempts"]), int(row["rounds"]), a.cfg.tendencies),
         "rounds_by_side": dict(f.group_by("side").agg(rounds=pl.len()).rows()),
     }
+    from stratmax.services.roles import player_roles  # here: roles depend on this module
+
+    body["roles"] = player_roles(app, sid, q)  # roster and watched players only (Phase 14, D-143)
     from stratmax.services.notes import WORDING, Notes  # here: notes depend on this module
 
     notes = Notes(app).for_player(sid)

@@ -22,6 +22,7 @@ from stratmax.analytics import playbook as PB
 from stratmax.queries.load import load_frames, norm_map
 from stratmax.services.analysis import Analysis, AnalysisError
 from stratmax.services.core import App, resolve_match_id
+from stratmax.settings.yamlcache import load_yaml
 from stratmax.storage import catalog, parquet
 
 log = logging.getLogger("stratmax.playbook")
@@ -58,7 +59,7 @@ def load_plays(app: App, map_name: str | None = None) -> list[PB.Play]:
         folder = root / m
         for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
             try:
-                out.append(PB.from_dict(yaml.safe_load(path.read_text(encoding="utf-8")) or {}))
+                out.append(PB.from_dict(load_yaml(path) or {}))
             except (PB.PlayError, yaml.YAMLError, OSError) as exc:
                 log.warning("play file %s skipped: %s", path.name, exc)
     return out
@@ -201,9 +202,9 @@ def _round_data(app: App, rounds: pl.DataFrame, times: list[float]) -> dict[tupl
     bomb = fr.tables.get("bomb", pl.DataFrame())
     plants = (
         {
-            (m, int(r)): s
-            for m, r, s in bomb.filter(pl.col("event") == "finish_plant")
-            .select("match_id", "round_num", "bombsite")
+            (m, int(r)): (s, tick)
+            for m, r, s, tick in bomb.filter(pl.col("event") == "finish_plant")
+            .select("match_id", "round_num", "bombsite", "tick")
             .iter_rows()
         }
         if bomb.height
@@ -251,7 +252,8 @@ def _round_data(app: App, rounds: pl.DataFrame, times: list[float]) -> dict[tupl
                     }
                     for a, tick, x, y, z, by in n.select("type", "tick", "x", "y", "z", "thrower_steamid").iter_rows()
                 ],
-                "plant": plants.get((mid, rn)),
+                "plant": (plants.get((mid, rn)) or (None, None))[0],
+                "plant_t": None if plants.get((mid, rn)) is None else round((plants[(mid, rn)][1] - fe) / rate, 1),
             }
     return out
 

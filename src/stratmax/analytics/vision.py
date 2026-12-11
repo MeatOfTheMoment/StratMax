@@ -123,7 +123,7 @@ def by_zone(
             row["rounds"] = g.select("match_id", "round_num").n_unique()
             row["fights_in"] = fight_rows(g)
         out.append(row)
-    return sorted(out, key=lambda r: -r["fights"])
+    return sorted(out, key=lambda r: (-r["fights"], r["zone"]))
 
 
 __all__ = ["by_zone", "compare_spots", "fight_rows", "player_fights", "rate", "with_zone"]

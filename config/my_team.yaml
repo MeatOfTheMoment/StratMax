@@ -1,7 +1,7 @@
 # Your team (StratMax recognises your team in every demo by its players, not by the team name, because scrims and
 # FACEIT matches often show names like "team_<player>").
 #
-# Easiest: set this up in the app (Setup and help > Your team) and add your players there (Teams > Roster).
+# Easiest: set this up in the app (Settings > Your team) and add your players there (My Team).
 # Or edit this file; StratMax reads it the first time it needs your team.
 #
 # A side counts as your team when at least `min_roster_players` of the players on that side are on your roster at

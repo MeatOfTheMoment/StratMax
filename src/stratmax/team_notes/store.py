@@ -49,7 +49,7 @@ MAX_TEXT = 4000
 MAX_FIELDS = 12
 FILE_HEADER = (
     "# StratMax team notes. PRIVATE: personal coaching observations about the owner's players.\n"
-    "# Never commit, share or sync this file. Edit it with `stratmax notes` or menu 3.4; hand edits must keep the\n"
+    "# Never commit, share or sync this file. Edit it with `stratmax notes` or Team notes; hand edits must keep the\n"
     "# structure. Notes marked private: true or share_with_ai: false are never sent to an AI client.\n"
 )
 

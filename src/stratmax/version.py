@@ -11,6 +11,6 @@ INGEST_SCHEMA_VERSION = 6
 
 # Bump together with a new entry in storage/migrations.py.
 CATALOG_SCHEMA_VERSION = (
-    7  # 2: roster_entries (Phase 3); 3: rounds.demo_round; 4: want-lists; 5: economy_rulesets; 6: prospects;
-    # 7: round_drawings, playlists, playlist_items (Phase 9d)
+    8  # 2: roster_entries (Phase 3); 3: rounds.demo_round; 4: want-lists; 5: economy_rulesets; 6: prospects;
+    # 7: round_drawings, playlists, playlist_items (Phase 9d); 8: faceit_matches (Phase 6b, D-121)
 )

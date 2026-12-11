@@ -144,7 +144,7 @@ def test_scouting_teams_change_and_comments_stay(own_config):
 
 def test_faceit_key_goes_to_env_only(own_config, caplog):
     app = own_config
-    key = "0123abcd-4567-89ef-0123-456789abcdef"
+    key = "7c54cd6c-a0d6-236a-d845-b7f433bfa259"
     env = app.settings.home / ".env"
     env.write_text("LIQUIPEDIA_API_KEY=x\nFACEIT_API_KEY=old\n", encoding="utf-8")
     with caplog.at_level("DEBUG"):
@@ -160,5 +160,5 @@ def test_menu_offers_the_new_screens_and_division_choices(own_config):
     client = TestClient(make_app(own_config, token="tok"), base_url="http://127.0.0.1")
     menu = client.get("/api/menu").json()
     tools = {t["name"]: t for s in menu["sections"] for o in s["options"] for t in o["tools"]}
-    assert {"@roster_add_many", "@preset_save", "@presets_overview", "@faceit_key"} <= set(tools)
+    assert {"@roster_add_many", "@preset_save", "@presets_overview", "@connection_key"} <= set(tools)
     assert "ESEA Main" in tools["@save_team_settings"]["schema"]["properties"]["current_division"]["enum"]

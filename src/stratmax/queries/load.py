@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 import duckdb
 import polars as pl
 
+from stratmax.analytics.stats import mark_match_end_deaths
 from stratmax.storage import catalog, parquet
 from stratmax.storage.layout import DataLayout
 
@@ -135,6 +136,8 @@ def load_frames(
         df = pl.concat(parts, how="diagonal_relaxed") if parts else pl.DataFrame()
         if df.height and "round_num" in df.columns and knife.height:
             df = df.join(knife, on=["match_id", "round_num"], how="anti")
+        if table == "kills" and df.height:
+            df = mark_match_end_deaths(df, rounds)  # FACEIT's removals after the match are not deaths (D-152)
         frames.tables[table] = df
     return frames
 
@@ -187,3 +190,31 @@ def position_samples(layout: DataLayout, match_id: str, every_ticks: int, timeou
         f"WHERE is_alive AND tick % {int(every_ticks)} = 0"
     )
     return parquet.query(q).with_columns(match_id=pl.lit(match_id))
+
+
+POSITION_COLUMNS = ("tick", "steamid", "X", "Y", "Z", "last_place_name", "round_num")
+
+
+def position_samples_many(
+    layout: DataLayout, match_ids: list[str], every_ticks: int, timeout: float = 10.0
+) -> list[pl.DataFrame]:
+    """`position_samples` of each match, in the same order: one catalog query for every file and one parallel read
+    of all of them (D-147); an empty frame for a match without a full-tick table."""
+    ids = list(match_ids)
+    if not ids:
+        return []
+    with catalog.read(layout, timeout) as con:
+        rows = con.execute(
+            "SELECT match_id, path FROM match_artifacts WHERE table_name = 'ticks' AND list_contains(?, match_id)",
+            [ids],
+        ).fetchall()
+    every = int(every_ticks)
+    plans = {
+        mid: pl.scan_parquet(layout.root / path)
+        .filter(pl.col("is_alive") & (pl.col("tick") % every == 0))
+        .select(POSITION_COLUMNS)
+        .with_columns(match_id=pl.lit(mid))
+        for mid, path in rows
+    }
+    got = dict(zip(plans, pl.collect_all(list(plans.values())), strict=True))
+    return [got.get(mid, pl.DataFrame()) for mid in ids]

@@ -5,6 +5,7 @@
 id: tier1
 name: Tier 1 (HLTV, manual downloads)
 tier: tier1                # tier1 or division
+level: 10                     # skill level, lowest first: the order on the Benchmarks page
 division: null
 region: world
 source: hltv-manual         # hltv-manual or faceit (Phase 6)
@@ -13,5 +14,5 @@ rules:
   max_maps_per_team_per_map: 5  # newest N maps per team per map, so one team can't dominate the benchmark
   patch_cutoff: null           # YYYY-MM-DD: leave out matches before a patch or map rework (see config/patches.yaml)
 teams: all                     # all, or a list of team names to include
-scouting: []                   # teams whose full habit/scouting views may be built from these demos (set them in the app: Setup and help > Benchmark presets)
+scouting: []                   # teams whose full habit/scouting views may be built from these demos (set them in the app: Benchmarks > Setup steps)
 min_player_rounds: 20          # a player needs this many rounds on the map to count in the benchmark

@@ -48,41 +48,60 @@ def _safe(what: str, fn, default=None):
         return default
 
 
-def overview(app: App) -> dict[str, Any]:
-    from stratmax.services.myteam import MyTeamView, get_roster, my_matches
-    from stratmax.services.teams import team_profile
+def competitions(app: App) -> dict[str, str]:
+    """match_id -> the FACEIT competition name of every stored match linked to FACEIT."""
+    from stratmax.services import faceit as F
 
-    a = Analysis(app)
-    lv = a.cfg.confidence.rounds.level
-    try:
-        roster = get_roster(app)
-    except AnalysisError as exc:
-        return {"setup_needed": str(exc), "alerts": [_alert("warn", str(exc), "/setup")]}
-    team = roster["team"]
-    mine = my_matches(app, Query(scope="all"))["matches"]
-    pool = team["map_pool"] or []
+    F.ensure_schema(app)
+    with catalog.read(app.layout, app.timeout) as con:
+        rows = con.execute(
+            "SELECT match_id, competition_name FROM faceit_matches WHERE competition_name IS NOT NULL"
+        ).fetchall()
+    return {str(mid): str(name) for mid, name in rows}
 
-    # record, form and maps from the scoreboard of every recognised match
-    record = {"matches": len(mine), "won": sum(m["won"] for m in mine), "by_type": {}}
-    record["lost"] = record["matches"] - record["won"]
-    for m in mine:
-        t = record["by_type"].setdefault(m["match_type"] or "unknown", {"matches": 0, "won": 0})
-        t["matches"] += 1
-        t["won"] += m["won"]
-    form = [
-        {
-            "match_id": m["match_id"],
-            "map": m["map"],
-            "opponent": m["opponent"],
-            "score": m["score"],
-            "won": m["won"],
-            "type": m["match_type"],
-            "played_at": m["played_at"],
-        }
-        for m in mine[:FORM_MATCHES]
-    ]
+
+def season_record(mine: list[dict[str, Any]], comps: dict[str, str], want: int | str | None = None) -> dict[str, Any]:
+    """Pure: the record of my official matches in one season (D-142, D-145).
+
+    The season is read from the FACEIT competition name ('S59 NA Main B - Regular Season'), and the current season is
+    the newest one among my official matches; regular season and playoffs both count. `want`: None = the current
+    season, a number = that season, "all" = every official match (`season` None). Without any official match linked
+    to an ESEA season, every official match counts and `season` is None. `mine` is newest first.
+    """
+    from stratmax.services.faceit_div import read_name
+
+    off = [m for m in mine if m["match_type"] == "official"]
+    parsed = {m["match_id"]: read_name(comps.get(m["match_id"])) for m in off}
+    seasons = sorted({p["season"] for p in parsed.values() if p}, reverse=True)
+    current = seasons[0] if seasons else None
+    pick = None if want == "all" else (want if want in seasons else current)
+    rows = [m for m in off if pick is None or (parsed[m["match_id"]] or {}).get("season") == pick]
+    by_stage: dict[str, dict[str, int]] = {}
+    for m in rows:
+        p = parsed[m["match_id"]]
+        st = by_stage.setdefault(p["stage"] if p else "unknown", {"matches": 0, "won": 0})
+        st["matches"] += 1
+        st["won"] += m["won"]
+    won = sum(m["won"] for m in rows)
+    names = sorted({comps[m["match_id"]] for m in rows if m["match_id"] in comps})
+    return {
+        "season": pick,
+        "current": current,
+        "seasons": seasons,
+        "matches": rows,
+        "played": len(rows),
+        "won": won,
+        "lost": len(rows) - won,
+        "by_stage": by_stage,
+        "competitions": names,
+        "official_not_in_season": len(off) - len(rows),
+    }
+
+
+def _map_rows(matches: list[dict[str, Any]], pool: list[str], lv) -> list[dict[str, Any]]:
+    """Pure: per map played (and every pool map): matches, wins and round win % from the scoreboards."""
     maps: dict[str, dict[str, Any]] = {}
-    for m in mine:
+    for m in matches:
         r = maps.setdefault(m["map"], {"map": m["map"], "matches": 0, "won": 0, "rounds_won": 0, "rounds_lost": 0})
         us, them = _rounds(m["score"])
         r["matches"] += 1
@@ -105,8 +124,67 @@ def overview(app: App) -> dict[str, Any]:
             }
         )
     map_rows.sort(key=lambda r: (r["pool_rank"] or 99, -r["matches"]))
+    return map_rows
 
-    prof = _safe("team profile", lambda: team_profile(app, "my team", Query(), lineup="all"))
+
+def read_view(season: str | None) -> int | str | None:
+    """Pure: the Overview's ?season= value: "all", a season number, or None (the current season)."""
+    s = (season or "").strip().lower()
+    if s in ("", "current"):
+        return None
+    if s == "all":
+        return "all"
+    s = s.removeprefix("s")
+    if s.isdigit():
+        return int(s)
+    raise AnalysisError(f"season must be all, current or a season number, not {season!r}")
+
+
+def overview(app: App, season: str | None = None) -> dict[str, Any]:
+    from stratmax.services.myteam import MyTeamView, get_roster, my_matches
+    from stratmax.services.teams import team_profile
+
+    want = read_view(season)
+
+    a = Analysis(app)
+    lv = a.cfg.confidence.rounds.level
+    try:
+        roster = get_roster(app)
+    except AnalysisError as exc:
+        return {"setup_needed": str(exc), "alerts": [_alert("warn", str(exc), "/setup")]}
+    team = roster["team"]
+    mine = my_matches(app, Query(scope="all"))["matches"]
+    pool = team["map_pool"] or []
+
+    # record, form and maps from the scoreboard of every recognised match
+    record = {"matches": len(mine), "won": sum(m["won"] for m in mine), "by_type": {}}
+    record["lost"] = record["matches"] - record["won"]
+    for m in mine:
+        t = record["by_type"].setdefault(m["match_type"] or "unknown", {"matches": 0, "won": 0})
+        t["matches"] += 1
+        t["won"] += m["won"]
+    # the Record card: official matches of one season (D-142), or every official match (All time, D-145)
+    season = season_record(mine, _safe("competitions", lambda: competitions(app), {}), want)
+    record["season"] = {k: v for k, v in season.items() if k != "matches"}
+    all_time = want == "all" or season["season"] is None
+    # the other cards: every stored match of my team (All time), or the official matches of that season
+    counted = mine if all_time else season["matches"]
+    form = [
+        {
+            "match_id": m["match_id"],
+            "map": m["map"],
+            "opponent": m["opponent"],
+            "score": m["score"],
+            "won": m["won"],
+            "type": m["match_type"],
+            "played_at": m["played_at"],
+        }
+        for m in season["matches"][:FORM_MATCHES]
+    ]
+    map_rows = _map_rows(counted, pool, lv)
+
+    q = Query() if all_time else Query(match_ids=tuple(m["match_id"] for m in counted))
+    prof = _safe("team profile", lambda: team_profile(app, "my team", q, lineup="all")) if all_time or counted else None
     stats = None
     if prof:
         stats = {
@@ -127,10 +205,22 @@ def overview(app: App) -> dict[str, Any]:
         "maps": map_rows,
         "stats": stats,
         "latest_official": _safe("latest official match", lambda: latest_official(app, mine)),
-        "alerts": alerts(app, team, mine, map_rows),
+        "alerts": alerts(app, team, mine, map_rows if all_time else _map_rows(mine, pool, lv)),
+        "view": {
+            "all_time": all_time,
+            "season": None if all_time else season["season"],
+            "current": season["current"],
+            "seasons": season["seasons"],
+            "matches": len(counted),
+        },
         "notes": [
-            "record, form and maps count every stored match recognised as your team (all match types); the team "
-            "stats leave benchmark matches out",
+            (
+                "All time: maps and stats count every stored match recognised as your team (all match types); the "
+                "record counts official matches; benchmark matches never count"
+                if all_time
+                else f"season {season['season']}: every card counts your official matches of ESEA season "
+                f"{season['season']} only (regular season and playoffs), {len(counted)} matches"
+            ),
         ],
     }
     view = MyTeamView(app)
@@ -208,7 +298,7 @@ def alerts(app: App, team: dict[str, Any], mine: list[dict[str, Any]], maps: lis
                 _alert(
                     "warn",
                     f"No benchmark demos for {_ref(p)}: grades against it are missing.",
-                    "/demos?o=wantlist",
+                    "/benchmarks",
                     "See what to download",
                 )
             )
@@ -220,7 +310,7 @@ def alerts(app: App, team: dict[str, Any], mine: list[dict[str, Any]], maps: lis
                     "warn",
                     f"{_ref(p)[0].upper() + _ref(p)[1:]} has fewer than {THIN_MATCHES} demos on "
                     f"{', '.join(thin)}: grades there are thin or missing.",
-                    "/demos?o=wantlist",
+                    "/benchmarks",
                     "See what to download",
                 )
             )
@@ -232,7 +322,7 @@ def alerts(app: App, team: dict[str, Any], mine: list[dict[str, Any]], maps: lis
                 _alert(
                     "info",
                     f"{w['name']}: {w['missing_maps']} maps of {teams} still to download for the want-list.",
-                    "/demos?o=wantlist",
+                    "/benchmarks",
                     "Want-list",
                 )
             )
@@ -311,23 +401,22 @@ def alerts(app: App, team: dict[str, Any], mine: list[dict[str, Any]], maps: lis
         if p.is_dir():
             new_files += sum(1 for x in p.iterdir() if x.is_file() and is_candidate(x) and str(x) not in seen)
         if not f["exists"]:
-            out.append(_alert("warn", f"The inbox folder {f['path']} does not exist.", "/demos?o=inbox", "Inbox"))
+            out.append(_alert("warn", f"The inbox folder {f['path']} does not exist.", "/setup?o=inbox", "Inbox"))
     if new_files:
-        out.append(
-            _alert(
-                "warn", f"{new_files} new demo files are waiting in the inbox.", "/demos?o=inbox_once", "Import them"
-            )
+        a = _alert(
+            "warn", f"{new_files} new demo files are waiting in the inbox.", "/demos?o=inbox_once", "Import them"
         )
-    if not mine:
-        out.insert(0, _alert("warn", "No matches of your team are stored yet.", "/demos?o=add", "Add demos"))
+        a["inbox_new"] = new_files  # the Overview's "what's new" shows it with an import button
+        out.append(a)
+    # no own matches, no team, no players: the Next step card on top of the Overview says so (D-131)
     order = {"setup": -1, "warn": 0, "info": 1}
-    out += first_run(app)
     out.sort(key=lambda x: order.get(x["level"], 2))
     return out
 
 
 def first_run(app: App) -> list[dict[str, Any]]:
-    """A new installed copy: lead the user to set up their team first (12c, D-117)."""
+    """A new installed copy: lead the user to set up their team first (12c, D-117). Since D-131 the Overview's Next
+    step card does this (services/setup_steps.py); kept for `setup_needed` callers and tests."""
     from stratmax.services.myteam import MyTeamView
 
     out = []

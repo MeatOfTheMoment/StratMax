@@ -14,6 +14,7 @@ from typing import Any
 import yaml
 
 from stratmax.settings.loader import ConfigError
+from stratmax.settings.yamlcache import load_yaml
 
 _FILE = re.compile(r"^jumps@(\d{4}-\d{2}-\d{2})\.yaml$")
 
@@ -22,7 +23,7 @@ HEADER = """# Jump spots on {map}, version {day}. Decision D-072.
 # DRAFT by StratMax: places where players in the stored demos regularly jumped up onto something (at least {min}
 # climbing jumps). Each spot: where the jump starts (takeoff x, y, z), where it lands, how much higher (gain), which
 # way it goes (heading in degrees) and how many climbs were seen. Please give each spot a name and a purpose (e.g.
-# "boost onto Hut roof", "jump to Heaven from Rafters") and delete spots that aren't real jump spots. Easiest: menu 4.4
+# "boost onto Hut roof", "jump to Heaven from Rafters") and delete spots that aren't real jumps. Easiest: map editor
 # (or `stratmax jumps picture` + `stratmax jumps name`), which shows the spots numbered on the map. Positions are in
 # Hammer units, like the zone files.
 """
@@ -40,7 +41,7 @@ def load_jump_spots(mapdata_dir: Path, map_name: str) -> tuple[list[dict[str, An
         return [], None
     day, path = files[-1]
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}
     except yaml.YAMLError as exc:
         raise ConfigError(f"{path}: not valid YAML ({exc})") from exc
     spots = []
@@ -182,7 +183,7 @@ def load_weapon_movement(config_dir: Path) -> tuple[dict[str, float], float, str
     """(max speed per weapon, accurate fraction, table id) from config/weapon_movement.yaml."""
     path = config_dir / "weapon_movement.yaml"
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        data = load_yaml(path) or {}
     except (OSError, yaml.YAMLError) as exc:
         raise ConfigError(f"{path}: can't read weapon movement data ({exc})") from exc
     speeds = {str(k): float(v["max_speed"]) for k, v in (data.get("weapons") or {}).items()}

@@ -1,0 +1,131 @@
+# The built-in AI chat (Phase 10, D-133): which AIs StratMax can ask, and the limits of one question.
+# Every AI gets the same StratMax tools as the MCP server (same privacy pass) and the same reading rules.
+# Keys live only in .env (never here). Prices are versioned data: check them on the provider's page and change them
+# here; a price left empty shows the tokens used instead of a cost.
+
+default_provider: claude_api   # the provider the Ask page opens with
+
+limits:
+  max_tool_calls: 25        # tool calls for one question; the answer stops there and says so
+  warn_cost_usd: 0.50       # one question that costs more than this is flagged on the Ask page
+  max_result_chars: 40000   # a tool result longer than this is cut (the AI is told), so one call can't fill the context
+
+# Tools for small local models, which get confused by StratMax's full list (10b): only these are offered to a
+# provider with `small_tools: true`.
+core_tools: [list_demos, list_my_matches, get_match, list_players, get_player_stats, get_player_profile,
+  get_team_profile, get_team_habits, get_roster, compare, get_gap_report, get_glossary, get_next_match, make_document]
+
+# The chat gets StratMax's read-only tools, plus only these tools that create something (D-138). make_document
+# writes a new PDF into the StratMax folder's exports\ai and never changes or replaces anything; make_replay_clip
+# (D-145) writes a GIF of part of a round (at most 60 s) into exports\clips.
+write_tools: [make_document, make_replay_clip]
+
+providers:
+  claude_subscription:
+    label: Claude (your Claude plan)
+    kind: claude_code         # the user's own, unmodified Claude Code through the Claude Agent SDK (D-133)
+    billing: plan             # counts against the user's Claude plan, no API bill
+    models: [default, claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5]   # default = Claude Code's own choice
+    model: default
+    # Off in public releases until Anthropic confirms that apps may offer it.
+    enabled: false
+
+  claude_api:
+    label: Claude (API key)
+    kind: anthropic
+    billing: api
+    key_env: ANTHROPIC_API_KEY
+    key_url: https://platform.claude.com/settings/keys
+    model: claude-opus-5-5
+    models: [claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5]
+    fallbacks: [claude-opus-5-5, claude-sonnet-5-5]   # models that may hand a declined answer to another (server side)
+    prices:                   # US$ per million tokens: input, output (platform.claude.com pricing, 2026-11-03)
+      claude-opus-5-5: [4.00, 20.00]
+      claude-sonnet-5-5: [2.00, 10.00]
+      claude-haiku-5-5: [0.10, 0.50]
+
+  openai:
+    label: OpenAI (API key)
+    kind: openai
+    billing: api
+    key_env: OPENAI_API_KEY
+    key_url: https://platform.openai.com/api-keys
+    base_url: https://api.openai.com/v1
+    model: ""                 # empty: pick one from the provider's own model list on the Ask page
+    prices: {}
+
+  gemini:
+    label: Google Gemini (API key)
+    kind: openai              # Gemini's OpenAI-compatible endpoint
+    billing: api
+    key_env: GEMINI_API_KEY
+    key_url: https://aistudio.google.com/apikey
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    model: ""
+    prices: {}
+
+  openrouter:
+    label: OpenRouter (API key, many models)
+    kind: openai
+    billing: api
+    key_env: OPENROUTER_API_KEY
+    key_url: https://openrouter.ai/keys
+    base_url: https://openrouter.ai/api/v1
+    model: ""
+    prices: {}
+
+  mistral:
+    label: Mistral (API key)
+    kind: openai
+    billing: api
+    key_env: MISTRAL_API_KEY
+    key_url: https://console.mistral.ai/api-keys
+    base_url: https://api.mistral.ai/v1
+    model: ""
+    prices: {}
+
+  xai:
+    label: xAI Grok (API key)
+    kind: openai
+    billing: api
+    key_env: XAI_API_KEY
+    key_url: https://console.x.ai
+    base_url: https://api.x.ai/v1
+    model: ""
+    prices: {}
+
+  deepseek:
+    label: DeepSeek (API key)
+    kind: openai
+    billing: api
+    key_env: DEEPSEEK_API_KEY
+    key_url: https://platform.deepseek.com/api_keys
+    base_url: https://api.deepseek.com/v1
+    model: ""
+    prices: {}
+
+  groq:
+    label: Groq (API key)
+    kind: openai
+    billing: api
+    key_env: GROQ_API_KEY
+    key_url: https://console.groq.com/keys
+    base_url: https://api.groq.com/openai/v1
+    model: ""
+    prices: {}
+
+  ollama:
+    label: Ollama (local, on this PC)
+    kind: openai
+    billing: local            # free, nothing leaves the PC
+    base_url: http://localhost:11434/v1
+    model: ""
+    small_tools: true         # local models get the core tools only
+
+  lmstudio:
+    label: LM Studio (local, on this PC)
+    kind: openai
+    billing: local
+    base_url: http://localhost:1234/v1
+    model: ""
+    small_tools: true

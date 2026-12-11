@@ -22,7 +22,7 @@ from stratmax.maps.jumps import _newest as newest_jumps_file
 from stratmax.maps.jumps import load_jump_spots
 from stratmax.maps.zones import _FILE as ZONE_FILE
 from stratmax.maps.zones import ZoneMap, from_dict, load_zone_map
-from stratmax.queries.load import MatchFilter, norm_map, position_samples, select_matches
+from stratmax.queries.load import MatchFilter, norm_map, position_samples_many, select_matches
 from stratmax.services.core import App
 from stratmax.services.review import map_info
 from stratmax.settings.loader import ConfigError
@@ -74,10 +74,9 @@ def position_sample(app: App, m: str) -> pl.DataFrame:
         return pl.DataFrame(schema={"X": pl.Float32, "Y": pl.Float32, "Z": pl.Float32, "last_place_name": pl.String})
     if "played_at" in matches.columns:
         matches = matches.sort("played_at", descending=True, nulls_last=True)
-    parts = [
-        position_samples(app.layout, mid, SAMPLE_EVERY_TICKS, app.timeout)
-        for mid in matches["match_id"].head(SAMPLE_MATCHES).to_list()
-    ]
+    parts = position_samples_many(
+        app.layout, matches["match_id"].head(SAMPLE_MATCHES).to_list(), SAMPLE_EVERY_TICKS, app.timeout
+    )
     parts = [p.select("X", "Y", "Z", "last_place_name") for p in parts if p.height]
     df = pl.concat(parts) if parts else pl.DataFrame()
     if df.height > SAMPLE_CAP:
@@ -171,7 +170,11 @@ def preview_zones(app: App, map_name: str, doc: dict[str, Any]) -> dict[str, Any
     on, nn = _zone_names(old), _zone_names(new)
     moves = [
         {"from": on.get(o, o), "to": nn.get(n, n), "positions": c}
-        for o, n, c in moved.group_by("old", "new").len().sort("len", descending=True).head(12).rows()
+        for o, n, c in moved.group_by("old", "new")
+        .len()
+        .sort(["len", "old", "new"], descending=[True, False, False], nulls_last=True)
+        .head(12)
+        .rows()
     ]
     return {
         "positions": sample.height,
@@ -204,6 +207,55 @@ def save_zones(app: App, map_name: str, doc: dict[str, Any], base_version: str |
         "previous": f"mapdata/{m}/{path.name}" if path and path != target else None,
         "zones": len(zm.polygons),
         "places": len(zm.places),
+    }
+
+
+# --- import and export of zone files (owner, 2026-12-02, D-123) ------------------------------------------------------
+IMPORT_MAX_BYTES = 1_000_000
+IMPORT_MAX_ZONES = 500
+IMPORT_MAX_CORNERS = 200
+
+
+def export_zones(app: App, map_name: str) -> tuple[str, str]:
+    """The map's current zone file as it is saved (comments kept): (download name, text)."""
+    m = _map(map_name)
+    path, version = newest_zone_file(app, m)
+    if path is None:
+        raise ConfigError(f"{m} has no zone file yet: draw zones in the editor first")
+    return f"stratmax-{m}-zones-{version}.yaml", path.read_text(encoding="utf-8")
+
+
+def import_zones(app: App, map_name: str, text: str) -> dict[str, Any]:
+    """Read a zone file someone shared (untrusted text): parsed with yaml.safe_load only, size and counts limited,
+    checked like a save. Nothing is written: the editor shows the zones as unsaved changes to check and save."""
+    m = _map(map_name)
+    if not isinstance(text, str) or not text.strip():
+        raise ConfigError("the file is empty")
+    if len(text.encode("utf-8")) > IMPORT_MAX_BYTES:
+        raise ConfigError("the file is larger than 1 MB: not a zone file")
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"not a readable YAML file ({type(exc).__name__})") from exc
+    if not isinstance(data, dict) or not ("places" in data or "polygons" in data):
+        raise ConfigError("not a StratMax zone file (no places or polygons)")
+    given = norm_map(str(data.get("map") or m)) or ""
+    if given != m:
+        raise ConfigError(f"this zone file is for {given}, not {m}: pick that map first")
+    polys = data.get("polygons") or []
+    if not isinstance(polys, list) or len(polys) > IMPORT_MAX_ZONES:
+        raise ConfigError(f"too many zones in the file (at most {IMPORT_MAX_ZONES})")
+    if any(isinstance(p, dict) and len(p.get("polygon") or []) > IMPORT_MAX_CORNERS for p in polys):
+        raise ConfigError(f"a zone has more than {IMPORT_MAX_CORNERS} corners")
+    try:
+        doc = _clean_doc(m, data)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"the file has a value StratMax cannot read ({exc})") from exc
+    return {
+        "doc": doc,
+        "zones": len(doc["polygons"]),
+        "places": len(doc["places"]),
+        "preview": preview_zones(app, m, doc),
     }
 
 

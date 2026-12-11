@@ -121,3 +121,33 @@ review:
   # (a reload or moving to another StratMax page takes about a second) ...
   app_close_grace_s: 10
   app_first_page_s: 120     # ... or when no StratMax page opened at all within this many seconds of the start
+  # Utility finder on the heatmaps page (Phase 14, D-143): throws of one type count as the same throw when the throw
+  # spots are within utility_throw_tolerance units and the landings within utility_land_tolerance (a smoke is ~145 wide)
+  utility_throw_tolerance: 120
+  utility_land_tolerance: 150
+  utility_max_throws: 3000  # at most this many throws drawn (newest matches first), so the page stays fast
+
+leaderboard:
+  # Leaderboards (Phase 15, D-145): a player is ranked (in the benchmark field, or as one of yours) only with at least
+  # this many rounds on the filters asked (or the preset's min_player_rounds, if that is higher). One map is ~22 rounds.
+  min_rounds: 60
+
+match_report:
+  # Swing rounds in a match report (Phase 15, D-145): an upset is a round won with less than upset_ratio of the
+  # loser's equipment value per player; a streak break ends a run of at least streak_min rounds.
+  upset_ratio: 0.6
+  streak_min: 3
+
+tactics:
+  # Their plays (Phase 15, D-145): a team's rounds on one map and side grouped into recurring plays.
+  # Tuned on the owner's data 2026-12-07 (D-146): 45 s split groups mostly by who had died by then, not by the play,
+  # so the times are earlier and T rounds are grouped per planted site (the execute shows in the site and utility).
+  # Ungrouped rounds fell from 81 % to 36 % over five team/map/sides (293 rounds), with players still 250-360 units
+  # from the typical round (median). 0.45 starts merging different plays into big groups; 0.375 keeps 46 % ungrouped.
+  times: [10, 20, 30]   # where the five players stand this many seconds after freeze end
+  position_cap: 1200    # units: a player this far (or more) from the paired player counts as "nothing alike"
+  utility_cap: 600      # units: a smoke/fire landing this far from the nearest one of the same type counts as missing
+  threshold: 0.40       # rounds join a group while their average distance (0 = same, 1 = nothing alike) is below this
+  by_site: true         # T side: group rounds within each planted site (A, B, no plant), never across sites
+  min_rounds: 3         # a group needs this many rounds to be shown as a play
+  max_rounds: 300       # at most this many rounds compared (newest first), so the page stays fast

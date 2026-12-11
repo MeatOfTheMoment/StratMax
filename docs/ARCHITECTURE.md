@@ -92,7 +92,7 @@ inbox file ─► stable? ─► copy to data/incoming/ ─► sha256 ─► kno
 
 - **Stability check (inbox):** a file is taken only when its size and mtime are unchanged across two polls, it can be opened without a sharing violation (the browser has released it), and it has no browser partial suffix (`.crdownload`, `.part`, `.tmp`). Polling (simple and the same everywhere; kept although the WSL reason for it is gone). Seen files are recorded by (path, size, mtime, sha256) so a re-poll is cheap.
 - **Safe unpacking:** fresh temp dir per archive under `data/tmp/`; reject absolute paths, drive letters (`C:`), UNC paths, `..`, symlinks/junctions, Windows reserved names (`CON`, `NUL`…) and device entries; cap total extracted bytes (config, default 4 GB) and entry count; keep only `*.dem`; nested archives one level deep at most. Compressed single files: `.gz`, `.bz2`, `.xz` (stdlib), `.zst` (stdlib `compression.zstd` on 3.14), archives `.zip` (stdlib), `.rar` (`rarfile` using Windows' built-in `tar.exe` = bsdtar 3.8.9 / libarchive as backend; verified present, RAR reading to be tested in Phase 1), `.7z` (`py7zr`). Entries are listed and checked before anything is extracted.
-- **Parsing:** awpy (primary) gives kills (with trade flags), damages, grenades, smokes, fires, blinds, shots, bomb, item events (pickups/drops with original owner), players, convars, header and 0.5 s snapshots. demoparser2 gives full-tick player state with a button bitmask, user-command inputs, sub-tick input history (±1 s around shots/damage/deaths, D-029), round lifecycle events, `cash_spent_this_round` changes, `item_pickup` events and the economy samples. Both are pinned; their versions are stored with every file (D-002).
+- **Parsing:** awpy (primary) gives kills (with trade flags), damages, grenades, smokes, fires, blinds, shots, bomb, item events (pickups/drops with original owner), players, convars, header and 0.5 s snapshots. demoparser2 gives full-tick player state with a button bitmask, user-command inputs, sub-tick input history (±1 s around shots/damage/deaths, D-029), round lifecycle events, `cash_spent_this_round` changes, `item_pickup` events and the economy samples. Both are pinned; their versions are stored with every file (D-002). The passes that need only the file (awpy, full ticks, round events, purchases, inventory, kill flags, inputs) run at once in `ingest.parse_workers` worker processes (default 4; the parsers hold Python's lock, so threads would not help); input history starts when awpy is done (D-147).
 - **Rounds:** StratMax builds the round list itself from `round_end` events and the round counter, handling warmup rounds and server backup restores (D-026); a round owns [start, official end) and ticks outside every round are dropped (D-027).
 - **Economy:** per player-round money at fixed ticks (start, freeze end, before end, round end, official end), purchases rebuilt from spending changes named by same-tick pickup events (D-025), and economy checks against `economy_defaults.yaml` stored per team-round (D-028).
 - **Tick rate** = `playback_ticks / playback_time` from the header (measured 64 on the FACEIT demo); stored per match, never assumed.
@@ -165,7 +165,8 @@ Keys: `steamid` is `UBIGINT` (64-bit SteamID). `match_id` is a stable text id `m
 | `presets`, `preset_seasons`, `want_list_items`, `benchmark_stats` | see Phase 4/6 specs | preset definitions are in config; the DB holds seasons, want-list state and computed benchmark distributions |
 | `mistakes` | mistake_id | match_id, round, tick, steamid, type, severity, explanation, details JSON, detector + version (Phase 4) |
 | `prospects` | steamid / faceit_nickname | reason, slot, added_at, status (Phase 7) |
-| `faceit_*` | | championships, matches, players seen through the API (Phase 6) |
+| `faceit_matches` | match_id | the FACEIT match a stored demo belongs to (schema 8, D-121): competition id/name/type, region, started/finished (UTC), best_of, round, group, map pick, which faction is team A, faction ids and names, winner, score, demo URLs, shared players; filled by `stratmax faceit sync` (file-name ids, then the roster's FACEIT histories, D-122), kept on reingest |
+| `faceit_*` | | championships, teams, players seen through the API (Phase 6, later steps). Division championships (D-130) are not stored: found each time from `faceit_matches`, FACEIT histories (cached) and `data/faceit_divisions.json` (pasted links per preset) |
 
 ### 5.3 Match identity and duplicates
 
@@ -184,7 +185,7 @@ DuckDB reads them with `read_parquet('data/parquet/<table>/*/*.parquet', hive_pa
 ### 5.5 Scopes and presets
 
 - Scopes are tags on `match_scopes`; a match can have several (e.g. `opponent` + `benchmark:esea-main-na`).
-- `queries/` requires an explicit scope set for every read. Defaults: team analysis = `my_team`; opponent scouting = `opponent` + benchmark matches of teams with `scouting: true` in the preset config; benchmarks = `benchmark` with preset id and season.
+- `queries/` requires an explicit scope set for every read. Defaults: team analysis = `my_team`; opponent scouting = `opponent` + benchmark matches of teams on a preset's `scouting:` list (or every team of a preset with `scouting: all`, D-132), also in the default scope of team views; benchmarks = `benchmark` with preset id and season.
 - Per rule "benchmark demos only for benchmarks": full habit/scouting profiles are built only for teams flagged in config and for watchlist players.
 
 ---
@@ -193,7 +194,7 @@ DuckDB reads them with `read_parquet('data/parquet/<table>/*/*.parquet', hive_pa
 
 DuckDB 2.0 allows **one process** to hold the database file at a time: a second process cannot even open it read-only while another has it open (tested in Phase 0). Therefore:
 
-- Every process opens the catalog **per operation** and closes it immediately; no process keeps a connection open, including the MCP server.
+- Every process opens the catalog **per operation** and closes it immediately; no process keeps a connection open, including the MCP server. An operation is one MCP tool call or one page request: its reads share one read-only connection (`catalog.session()`, D-147), closed when the operation ends, before a write in the same thread and before waiting on FACEIT/Steam/GitHub.
 - Writes take an exclusive lock file (`data/.write.lock`, via the cross-platform `filelock` package, which uses `msvcrt` locking on Windows), held only for the catalog transaction (< 1 s typical; parsing and Parquet writing happen before the lock).
 - Windows keeps files locked while open, so Parquet replacement (re-ingest) writes a new file and swaps it in; readers that still hold the old file cause a retry, never a partial read.
 - Opening retries with backoff for up to 10 s on a lock conflict, then returns a clear "database busy" error.
@@ -274,6 +275,15 @@ No separate service. `stratmax refresh` (weekly) and optionally `stratmax ingest
 - FACEIT Downloads API (`POST /download/v2/demos/download`, Bearer token with Downloads scope) behind `faceit.downloads_enabled` flag; until then the queue produces a manual download list.
 - Liquipedia: only through the LiquipediaDB API with a key, if granted; otherwise manual entry / pasted URLs. No HLTV automation of any kind.
 
+### 9.6 Built-in AI chat (Phase 10, D-133)
+- `src/stratmax/chat/`: `config.py` (loads `config/ai.yaml`: providers, limits, prices, `core_tools`), `tools.py` (`ToolBox`: an in-memory `mcp.Client` over the same MCP server, so the chat sees exactly the MCP tools, the same redaction and the same errors; results go to the AI as compact JSON, and a too-long one is shortened by list items so it stays valid JSON with a `_cut` note, D-148), `engine.py` (`Chat`: conversations in memory, read-only tools only, one log line per answer without question or answer text; `AskJobs` runs questions in background threads for the page), `service.py` (what the page and CLI call: providers and their state, models, keys, Claude sign-in).
+- Providers (`chat/providers/`): `claude_code.py` runs the user's own unmodified Claude Code (bundled with `claude-agent-sdk`) on their Claude plan: no Claude Code tools, only StratMax's MCP server (`strict_mcp_config`, `allowed_tools` = read-only tools, `permission_mode="dontAsk"`, `setting_sources=[]`), API keys blanked in its env and the run stopped if `apiKeySource` is not `none`; sign-in only in Claude Code's own `claude auth login`, StratMax never sees the token and keeps only signed-in/method/plan from `auth status`. `anthropic_api.py` (API key, manual tool loop, prompt caching, `tool_choice none` at the tool-call limit). `openai_compat.py` (one loop for OpenAI, Gemini, OpenRouter, Mistral, xAI, DeepSeek, Groq, Ollama, LM Studio; models from `models.list()`).
+- Keys live in `.env` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...), written by the same writer as Setup > Connections, never returned or logged.
+- Conversations (D-134): kept in the browser (localStorage), sent back as text after a restart (`Provider.seed`); the Claude plan option resumes its Claude Code session. Match prep uses `get_next_match` and `get_faceit_team`.
+- AI memory (D-135): `chat/memory.py`, notes in `data/ai/memory.json`; switched-on notes are added to the instructions of each new chat; "Save to memory" drafts a note with the chat's AI and no tools. Ask page: chats column (browser) left, memory column right.
+- Documents (D-138): `services/documents.py` + MCP `make_document`, the one writing tool the chat may use (`write_tools`): Markdown to PDF via Edge headless into `data/exports/ai/` (new files only); answers list the files made.
+- Interfaces: page `/ask` (provider/model pickers, earlier conversations, live tool calls, cost line per answer, a "Connect an AI" section), `/api/ai/*` (token-checked POSTs), menu Setup > Connect an AI, CLI `stratmax ask QUESTION [-p provider] [-m model]`.
+
 ---
 
 ## 10. Testing
@@ -299,6 +309,8 @@ No separate service. `stratmax refresh` (weekly) and optionally `stratmax ingest
 | 8 | live analysis via GSI while spectating FACEIT matches; broadcast relay (8a) postponed (D-020) |
 | 9 | visual review web page (9a, D-101); 9b map editor (zones, jump spots, low-contrast spots; D-104, built); 9c heatmaps and round overlay (D-105, built); 9d drawings, playlists, GIF clips (D-106, built); 9e playbook (D-107, built); playbook of setups and plays recognised in demos (D-076); round overlay, drawings, playlists (also via MCP), GIF/MP4 clip export (D-063) |
 | 10 | built-in AI chat with the owner's API key, using the same tools (added by the owner, D-048) |
+| 14 | match prep and veto walkthrough (The Ops > Prep), roles for every player, utility finder (heatmaps page) (D-143) |
+| 15 | Overview by season, grades and leaderboards, match report + PDF, GIF clips in the chat, their plays (D-145) |
 | 11 | optional, off by default (D-064): voice comms from demo voice, my team only, with per-player consent: extract and align (11a, after Phase 3), local transcription (11b), comms analysis (11c), trials (11d, after Phase 7) (D-061, D-062) |
 
 ### Review page, heatmaps, overlay and map editor (Phase 9, D-101, D-103, D-104, D-105)
@@ -309,14 +321,58 @@ by hand so comments survive), behind a per-start token (see D-104). `/maps` show
 (`services/mapviews.py` + pure `analytics/heatmap.py`, D-105): one round selection (team or player, map, side, buys,
 score situation, opponent, lineup, scope, match type, dates) feeds both; read-only, settings in `config/analysis.yaml`
 `review:`. The app's Overview is `/` (`services/overview.py`) and the five category pages are `/demos`, `/players`,
-`/teams`, `/rounds`, `/setup` (`review/menu.py` maps each console-menu option to MCP tools; the page builds forms
+`/teams`, `/map`, `/setup` (regrouped in Phase 13, D-120: Teams has the sub-menus My Team (`/team`: player cards,
+performance chart, match history; `services/teampage.py`) and The Ops (`/ops`: opponents); Setup has Connections
+(`/connections`: keys in `.env` with status lights); Steam avatars and names come from `services/steam.py`, cached in
+`data/cache/steam/`; SVG charts in `review/static/chart.js`) (`review/menu.py` maps each console-menu option to MCP tools; the page builds forms
 from the tools' own argument schemas and calls them through `/api/tool/<name>`, D-111); the replay moved to
 `/replay`. An installed copy (D-117, `settings/home.py`, marker `installed.json`) reads and writes `config/`, `mapdata/`
 and its data in the user's StratMax folder; `Settings.config_dir` / `mapdata_dir` point there (a checkout keeps
 them in the project). `stratmax app` (Phase 12a, D-110, `review/lifecycle.py`) runs the same server as an app: one
 copy at a time (`data/app.json`), every page holds an `/api/alive` event stream, and the server stops ~10 s after
-the last one closes, never during a request. Drawings and playlists (`services/coaching.py`, catalog tables `round_drawings`, `playlists`,
+the last one closes, never during a request (nor while a Demos-page import runs: `services/import_job.py`, one
+background import at a time, the Windows file picker via tkinter, `/api/import/*` and `/api/demos/*`, cards in
+`review/static/demos.js`, D-127; deleting one stored match with all it left: `delete_match`, D-129). The Benchmarks page's cards (`services/benchpage.py`, `review/static/benchmarks.js`, `/api/benchmarks/*`) and the Overview's Next step card (`services/setup_steps.py`, `/api/setup/*`, skipped steps in `data/setup_steps.json`) are D-131. Drawings and playlists (`services/coaching.py`, catalog tables `round_drawings`, `playlists`,
 `playlist_items`) and GIF clips (`services/clips.py`, Pillow, `data/exports/clips/`) are D-106; the replay page's
 `coach.js` adds the drawing tools, playlist panel and clip export. The playbook (D-107) is
 `analytics/playbook.py` (pure: play format, pairing, scores, templates) + `services/playbook.py` (YAML store in
 `data/playbook/<map>/`, round data, recognition, reports) and the `/playbook` page. Static files in `review/static/`, no build step.
+
+### Match prep, roles, utility finder (Phase 14, D-143; no new menu items)
+- **Match prep:** `services/matchprep.py` (per-map rounds and records from `team_rounds` for my team, with today's
+  lineup, and for the opponent through `Analysis.team_matches`; FACEIT via `faceit_scout.team_scout`, whose
+  `map_pool` is the latest league match's `voting.map.entities`; `markdown` + `save_pdf` through
+  `documents.make_document`), pure `analytics/veto.py` (shrunk edges, their hints from their records only, the
+  step-by-step `walk`, `side_choice`), settings in `config/veto.yaml` (`settings/analysis.Veto`, defaults when the
+  file is missing). `/api/prep`, `/api/prep/pdf`, `/api/prep/reveal`; the Prep tab in `team.js` (`/ops?team=&tab=prep`);
+  MCP `get_match_prep`. Results are cached 5 minutes per opponent and dropped when the catalog changes.
+- **Roles:** `services/roles.py` holds `gather` (setup areas, AWP rounds, flashes, distance to teammates; moved from
+  `services/fit.py`, which calls it) and `team_roles` / `player_roles` on top of `analytics/fit.role_evidence` /
+  `role_labels`. Gate: my team, teams a preset scouts (`scouting.scouted_by`), roster and watched players.
+  `/api/team/roles`; `player_profile` (and `get_player_profile`) carries `roles`.
+- **Utility finder:** `services/utilityviews.py` on `mapviews.select_rounds` (same filters and benchmark gate),
+  pure `analytics/utility.py` (`throw_paths`: first and last trajectory point per grenade; `group_throws`: greedy,
+  same type with throw spot and landing within `review.utility_*` tolerances; `group_summary`). `/api/views/utility`,
+  the Utility tab in `maps.js`.
+
+### Season switch, leaderboards, match report, clips, their plays (Phase 15, D-145; the menu lost one item)
+- **Overview:** `services/overview.py` `season_record(want=)` and `read_view`; `Query.match_ids` limits every card to
+  one season's official matches; `/api/overview?season=all|current|<n>`; the switch in `overview.js`.
+- **Leaderboards:** pure `benchmarks/leaderboard.py` (`rank_of`, `board`), `services/benchmarks.leaderboard` (field =
+  the preset's kept benchmark players, mine = active roster players on their own matches; cached 10 minutes);
+  settings `leaderboard:`; MCP `get_leaderboard`. The option has three tools (`tab_labels`); `FOLDED` in `menu.py`
+  redirects the old Gap report option inside its section (`section.js`).
+- **Match report:** pure `analytics/matchflow.py` (`score_flow`, `swing_rounds`, `by_buy`), `services/matchreport.py`
+  (`match_report`, `markdown`, `save_pdf` through `documents.make_document`, cached 10 minutes); settings
+  `match_report:`; `/api/match/report`, `/api/match/report/pdf`; `matchreport.js` (cards renderer `match_report`);
+  MCP `get_match_report` (private plays left out).
+- **Clips:** `services/clips.export_clip(seconds=, players=)` (focus ring, others dimmed); MCP `make_replay_clip`
+  (a chat write tool); `documents.to_html` embeds only `clip:NAME.gif` from `data/exports/clips` as a data: URI
+  (CSP `img-src data:`); the chat engine reports the clips an answer made and `ask.js` shows them.
+- **Their plays:** pure `analytics/tactics.py` (round distance: cheapest pairing of five players at `tactics.times`,
+  nearest same-type smoke/fire landing, bomb site, strat board weights; average-linkage `cluster`, `medoid`,
+  `groups`; T rounds grouped per planted site, `by_site`, D-146), `services/tactics.py` (`their_plays` on
+  `mapviews.select_rounds` + `playbook._round_data`, which now
+  also gives `plant_t`; zone names from one match's position samples; mini map in radar pixels; cached 10 minutes;
+  `save_as_play` takes the group from the grouping, never rounds from the caller). Gate: my team or a scouted team.
+  `/api/team/plays`, `/api/team/plays/save`; the Their plays tab in `team.js`; MCP `find_their_plays`.

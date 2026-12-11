@@ -12,9 +12,9 @@ from stratmax.analytics import stats, timings
 from stratmax.analytics.buys import team_drops
 from stratmax.benchmarks.presets import load_presets, references
 from stratmax.ingest.pipeline import ScopeTag
-from stratmax.queries.load import MatchFilter, grenade_throws, load_frames, norm_map, select_matches
+from stratmax.queries.load import MatchFilter, load_frames, norm_map, select_matches
 from stratmax.services import prospects as P
-from stratmax.services.analysis import STAT_TABLES, Analysis, AnalysisError, Query, _positions
+from stratmax.services.analysis import STAT_TABLES, Analysis, AnalysisError, Query
 from stratmax.services.core import App, NotFound, ingest_paths
 from stratmax.services.myteam import MyTeamView
 from stratmax.storage import catalog
@@ -166,41 +166,13 @@ def fit_report(
     enough = lambda n: n >= few  # noqa: E731
     label = lambda s: names.get(s) or (name if s == sid else str(s))  # noqa: E731
 
-    # --- positions, roles
-    zs, zm = _positions(a, fr, None)
-    zs = zs.join(keep, on=key) if zs.height else zs
-    setups = pl.DataFrame()
-    if zs.height:
-        setups = (
-            zs.filter((pl.col("seconds") >= a.cfg.timings.setup_seconds) & pl.col("zone").is_not_null())
-            .sort("tick")
-            .group_by(*key, maintain_order=True)
-            .first()
-            .select(*key, "map_name", "side", "zone")
-        )
-        # Maps without a zone file have only the game's small place names: no areas there.
-        area_of = {(m, z): ar for m, zmap in zm.items() if zmap.has_file for z, ar in zmap.area_of().items()}
-        setups = setups.with_columns(
-            area=pl.struct("map_name", "zone").map_elements(
-                lambda s: area_of.get((s["map_name"], s["zone"])), return_dtype=pl.String
-            )
-        )
-    throws = timings.throws_in_play(grenade_throws(fr.tables["grenades"]), fr.rounds, fr.tick_rates)
-    live = throws.filter((pl.col("tick") >= pl.col("freeze_end_tick")) & (pl.col("tick") <= pl.col("end_tick")))
-    flashes = live.filter(pl.col("type") == "flashbang").group_by(key).agg(thrown=pl.len())
-    from stratmax.services.economy import _loadouts
+    # --- positions, roles (the gathering is shared with every player's roles, services/roles.py)
+    from stratmax.services.roles import gather
 
-    loads, transfers, ends = _loadouts(app, fr)
-    prim = loads.select(*key, "primary")
-    alone = F.alone_shares(fr.tables["positions"], fr.player_rounds, fr.rounds, a.cfg.duels.alone_range)
-    cast = [pl.col("round_num").cast(pl.Int32), pl.col("steamid").cast(pl.UInt64)]
-    ev_rows = F.role_evidence(
-        f.with_columns(cast),
-        prim.with_columns(cast),
-        alone.with_columns(cast) if alone.height else alone,
-        setups.with_columns(cast) if setups.height else setups,
-        flashes.with_columns(cast),
-    )
+    ri = gather(a, fr, f, keep)
+    ev_rows, setups, zm = ri.evidence, ri.setups, ri.zone_maps
+    _loads, transfers, ends = ri.loadouts
+    live = ri.live_throws
     roles: dict[str, Any] = {}
     labels: dict[str, list[str]] = {}
     lineup_roles: dict[str, dict[str, list[str]]] = {"CT": {}, "T": {}}
@@ -549,7 +521,9 @@ def evaluate_player(
         sid, _ = P.resolve(app, player)
         if sid not in P.watched(app):
             raise AnalysisError("add the player to the watchlist first (add_prospect / `stratmax prospects add`)")
-        reports = ingest_paths(app, [Path(d.strip().strip('"')) for d in demos], [ScopeTag("prospect")])
+        reports = ingest_paths(
+            app, [Path(d.strip().strip('"')) for d in demos], [ScopeTag("prospect")], remove_originals=True
+        )
     res = fit_report(app, player, replacing, map_name)
     if reports:
         res["stored_demos"] = [

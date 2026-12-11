@@ -21,8 +21,8 @@ from stratmax.storage import catalog, parquet
 log = logging.getLogger("stratmax.movement")
 VERSION = 1  # bump when definitions change: cached movement tables are rebuilt
 GRADES_MISSING = {
-    "missing": "grades 0-100 need tier benchmarks (presets come in Phase 4c); the numbers below are the player's "
-    "own results with sample sizes"
+    "missing": "movement grades 0-100 against the benchmark presets are not built yet (compare_to_tier grades other "
+    "KPIs); the numbers below are the player's own results with sample sizes"
 }
 READING = (
     "movement results are observed behaviour with sample sizes and contributing factors at most; sound is an "
@@ -276,7 +276,7 @@ def movement_report(app: App, player: str, q: Query) -> dict[str, Any]:
             {"weapon": w, "shots": int(n), "accurate_speed_pct": _pct(int(k), int(n))}
             for w, n, k in known.group_by("weapon")
             .agg(pl.len(), pl.col("accurate").sum())
-            .sort("len", descending=True)
+            .sort(["len", "weapon"], descending=[True, False])
             .head(6)
             .rows()
         ]
@@ -318,7 +318,8 @@ def movement_report(app: App, player: str, q: Query) -> dict[str, Any]:
                 "win_pct": _pct(int((dec["result"] == "won").sum()), dec.height),
                 "confidence": ev.level(dec.height),
                 "top_zones": [
-                    zm.display_name(z) for z, _n in g.group_by("zone").len().sort("len", descending=True).head(3).rows()
+                    zm.display_name(z)
+                    for z, _n in g.group_by("zone").len().sort(["len", "zone"], descending=[True, False]).head(3).rows()
                 ],
             }
 
@@ -443,7 +444,7 @@ def _jump_summary(att: pl.DataFrame, spots: list[dict[str, Any]], ev, cs2: dict 
         "attempts": att.height,
         "made": made,
         "success_pct": _pct(made, att.height),
-        "by_spot": sorted(by, key=lambda r: -r["attempts"]),
+        "by_spot": sorted(by, key=lambda r: (-r["attempts"], str(r["spot"]))),
     }
 
 
@@ -588,7 +589,9 @@ def jump_spots_picture(app: App, map_name: str) -> dict[str, Any]:
     m = norm_map(map_name)
     spots, version = load_jump_spots(app.settings.mapdata_dir, m)
     if not spots:
-        raise AnalysisError(f"no jump spots for {m} yet: draft them first (menu 4.3 / `stratmax jumps discover`)")
+        raise AnalysisError(
+            f"no jump spots for {m} yet: draft them first (Maps > Map editor / `stratmax jumps discover`)"
+        )
     out = app.settings.project_root / "docs" / "maps" / f"{m}-jumps.png"
     res = jump_picture(m, spots, out)
     return {**res, "map": m, "file": f"mapdata/{m}/jumps@{version}.yaml", "list": spots}

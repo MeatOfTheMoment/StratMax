@@ -15,7 +15,8 @@ def zone_time_shares(zs: pl.DataFrame, by: list[str]) -> pl.DataFrame:
     z = zs.filter(pl.col("zone").is_not_null())
     g = z.group_by([*by, "zone"]).agg(samples=pl.len(), rounds=pl.struct(KEYS).n_unique())
     return g.with_columns(share=pl.col("samples") / pl.col("samples").sum().over(by)).sort(
-        [*by, "share"], descending=[False] * len(by) + [True]
+        [*by, "share", "zone"],
+        descending=[False] * len(by) + [True, False],  # ties: by zone name (D-150)
     )
 
 
@@ -33,21 +34,30 @@ def setup_positions(zs: pl.DataFrame, setup_seconds: float, by: list[str]) -> pl
     g = at.group_by([*by, "zone"]).agg(rounds=pl.len())
     return g.with_columns(
         share=pl.col("rounds") / pl.col("rounds").sum().over(by), of_rounds=pl.col("rounds").sum().over(by)
-    ).sort([*by, "share"], descending=[False] * len(by) + [True])
+    ).sort([*by, "share", "zone"], descending=[False] * len(by) + [True, False])
 
 
 def utility_usage(throws: pl.DataFrame, rounds_played: int, by: list[str]) -> pl.DataFrame:
     """Per grenade type: count, per round, median throw time, and the most common zones thrown from."""
     if throws.height == 0:
         return pl.DataFrame()
-    g = throws.group_by([*by, "type"]).agg(
-        thrown=pl.len(),
-        median_seconds=pl.col("seconds").median(),
-        thrown_from_zones=pl.col("zone").drop_nulls().value_counts(sort=True).head(3)
-        if "zone" in throws.columns
-        else pl.lit(None),
+    g = throws.group_by([*by, "type"]).agg(thrown=pl.len(), median_seconds=pl.col("seconds").median())
+    if "zone" in throws.columns:
+        # the 3 zones thrown from most, ties by zone name (D-150)
+        top = (
+            throws.filter(pl.col("zone").is_not_null())
+            .group_by([*by, "type", "zone"])
+            .agg(count=pl.len())
+            .sort([*by, "type", "count", "zone"], descending=[False] * (len(by) + 1) + [True, False])
+            .group_by([*by, "type"], maintain_order=True)
+            .agg(thrown_from_zones=pl.struct("zone", "count").head(3))
+        )
+        g = g.join(top, on=[*by, "type"], how="left")
+    else:
+        g = g.with_columns(thrown_from_zones=pl.lit(None))
+    return g.with_columns(per_round=pl.col("thrown") / max(rounds_played, 1)).sort(
+        [*by, "thrown", "type"], descending=[False] * len(by) + [True, False]
     )
-    return g.with_columns(per_round=pl.col("thrown") / max(rounds_played, 1)).sort("thrown", descending=True)
 
 
 def tendency(opening_attempts: int, rounds: int, cfg: Tendencies) -> dict:
@@ -63,8 +73,8 @@ def tendency(opening_attempts: int, rounds: int, cfg: Tendencies) -> dict:
         label = "mixed"
     return {
         "label": label,
-        "opening_duel_share": share,
+        "opening_duel_share": None if share is None else round(share, 3),
         "rounds": rounds,
         "provisional": True,
-        "note": "thresholds in config/analysis.yaml are provisional until benchmarks exist (Phase 4)",
+        "note": "thresholds in config/analysis.yaml are provisional (not yet tuned against the benchmark presets)",
     }

@@ -35,4 +35,4 @@ places:
   Tunnel:       {zone: tunnel,        name: Tunnel,         area: B}
   Water:        {zone: water,         name: Water,          area: B}
 
-polygons: []
+polygons: []   # draw your own zones in the map editor (Maps > Map editor), or import a zones file there

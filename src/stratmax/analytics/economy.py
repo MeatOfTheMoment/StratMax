@@ -39,7 +39,12 @@ CHECK_SCHEMA = {
 
 def _mode(values: list) -> int | None:
     vals = [v for v in values if v is not None]
-    return Counter(vals).most_common(1)[0][0] if vals else None
+    if not vals:
+        return None
+    counts = Counter(vals)
+    top = max(counts.values())
+    tied = [v for v, n in counts.items() if n == top and v is not None]
+    return min(tied) if tied else None  # a tie picks the smaller value, whatever the row order (D-150)
 
 
 # --- loss bonus -------------------------------------------------------------------------------------------------
@@ -260,7 +265,8 @@ def money_checks(
                 exp = income.get((rn, int(p["steamid"])), (0, 0))[0]
                 if ot_half_start and p["money_start"] is not None and p["money_start"] != ot_money:
                     exp += ot_money - p["money_start"]  # the overtime money arrived after the round-start sample
-                if p["in_round_income"] != exp:
+                at_limit = (p.get("money_before_end") or 0) >= max_money  # rewards stop at the money limit (D-149)
+                if p["in_round_income"] != exp and not (at_limit and p["in_round_income"] < exp):
                     bad.append(f"{exp}->{p['in_round_income']}")
             if n:
                 detail = "kill rewards by weapon and plant rewards" + (
@@ -302,14 +308,16 @@ def money_checks(
 
             # 4. CT payment after the round
             if side == "CT" and r["official_end_tick"] is not None:
-                post = _mode([p["post_round_payment"] for p in players])
+                # players at the money limit get less (or nothing): judge the payment by the others (D-149)
+                post = _mode([p["post_round_payment"] for p in players if (p.get("money_end") or 0) < max_money])
                 if post is not None:
+                    # each Terrorist counts once, also one who died twice (a reconnect or a death in freeze time)
                     t_dead = (
                         kills.filter(
                             (pl.col("round_num") == rn)
                             & (pl.col("victim_side").is_in(["terrorist", "T"]))
                             & (pl.col("tick") < r["official_end_tick"])
-                        ).height
+                        )["victim_steamid"].n_unique()
                         if kills.height
                         else 0
                     )
@@ -322,7 +330,7 @@ def money_checks(
                             str(exp),
                             str(post),
                             post == exp,
-                            f"{per_t_death} per Terrorist death ({t_dead})",
+                            f"{per_t_death} per Terrorist who died ({t_dead})",
                         )
                     )
 

@@ -85,7 +85,7 @@ def _names(a: Analysis, steamids: list[int]) -> dict[int, str]:
 
 
 def _team_frames(a: Analysis, team: str, q: Query, tables: tuple[str, ...]):
-    matches = a.matches(q)
+    matches = a.team_matches(q, team)
     name, pairs = resolve_team(a, team, matches["match_id"].to_list())
     used = matches.filter(pl.col("match_id").is_in(pairs["match_id"].unique().to_list()))
     fr = load_frames(a.app.layout, used, tables, a.app.timeout)
@@ -124,7 +124,7 @@ def team_body(a: Analysis, f: pl.DataFrame, name: str) -> dict[str, Any]:
             for k, n, w in g.rows()
         }
 
-    per_player = stats.aggregate(f, a.cfg.rating).sort("rounds", descending=True)
+    per_player = stats.aggregate(f, a.cfg.rating).sort(["rounds", "steamid"], descending=[True, False])
     names = _names(a, per_player["steamid"].to_list())
     players = [
         {
@@ -173,7 +173,7 @@ def team_profile(app: App, team: str, q: Query | None = None, lineup: str = "cur
             "recognised by its players (config/my_team.yaml and the roster), so scrims under other names count too"
         )
     else:
-        notes.append(NAME_NOTE)
+        notes += [NAME_NOTE, *a.scout_notes]
     if f.height == 0:
         raise AnalysisError(
             f"{name} has no rounds that fit these filters"
@@ -229,7 +229,7 @@ def team_timings(app: App, team: str, q: Query) -> dict[str, Any]:
         "flash_before_first_contact": timings.flash_before_contact(first, team_fc, [], th),
     }
     used = fr.matches.filter(pl.col("match_id").is_in(team_rounds["match_id"].unique().to_list()))
-    notes = ["zone times are when the first team member arrived", timings.THROW_NOTE, *_zone_notes(zm)]
+    notes = ["zone times are when the first team member arrived", timings.THROW_NOTE, *_zone_notes(zm), *a.scout_notes]
     return a.envelope(q, used, team_rounds.height, body, notes, kind="timings")
 
 
@@ -280,7 +280,7 @@ def team_habits(app: App, team: str, q: Query, lineup: str = "current") -> dict[
             pr = pr.join(_i64(keep), on=["match_id", "round_num"])
         notes.append(f"lineup: {how}")
     else:
-        notes.append(NAME_NOTE)
+        notes += [NAME_NOTE, *a.scout_notes]
     if pr.height == 0:
         raise AnalysisError(
             f"{name} has no rounds that fit these filters"

@@ -59,3 +59,7 @@ investigation.cany/
 pinned/
 
 .claude/settings.local.json
+
+# --- Map editor files: each user draws their own (owner, 2026-12-02). Files already in git stay tracked. ---
+mapdata/*/zones@*.yaml
+mapdata/*/jumps@*.yaml

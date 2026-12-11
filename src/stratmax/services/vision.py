@@ -6,7 +6,6 @@ from __future__ import annotations
 from typing import Any
 
 import polars as pl
-import yaml
 
 from stratmax.analytics import vision as V
 from stratmax.analytics.stats import without_server_slays
@@ -14,6 +13,7 @@ from stratmax.queries.load import norm_map
 from stratmax.services.analysis import Analysis, AnalysisError, Query, _named, _positions
 from stratmax.services.core import App
 from stratmax.services.notes import WORDING, Notes
+from stratmax.settings.yamlcache import load_yaml
 
 ADVICE = (
     "when a player has a vision note, do not rely on colours in advice (say 'the player by the yellow box', not 'the "
@@ -27,7 +27,7 @@ def low_contrast_spots(app: App, map_name: str) -> tuple[list[dict[str, Any]], b
     path = app.settings.mapdata_dir / map_name / "low_contrast.yaml"
     if not path.exists():
         return [], False
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw = load_yaml(path) or {}
     spots = [s for s in raw.get("spots") or [] if isinstance(s, dict) and s.get("zone")]
     return spots, True
 

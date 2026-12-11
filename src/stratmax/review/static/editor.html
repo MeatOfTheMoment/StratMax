@@ -12,7 +12,6 @@
 <body data-token="__TOKEN__">
 <header>
   <strong>StratMax</strong>
-  <nav><a href="/replay">Replay</a> <a href="/maps">Heatmaps &amp; overlay</a> <a href="/playbook">Strat board</a> <b>Map editor</b></nav>
   <select id="map" aria-label="Map"></select>
   <div id="modes" role="tablist">
     <button data-mode="zones" class="on">Zones</button>
@@ -25,6 +24,9 @@
   </div>
   <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
   <button id="save" class="primary" disabled>Save changes</button>
+  <button id="zexport" title="Download this map's saved zone file to share or keep">Export zones</button>
+  <button id="zimport" title="Load a zone file (yours or one someone shared): you check it, then save">Import zones</button>
+  <input type="file" id="zfile" accept=".yaml,.yml,text/yaml" hidden>
   <span id="status" class="muted"></span>
 </header>
 <main class="editor">
@@ -41,6 +43,7 @@
 <div id="dialog" hidden></div>
 <script src="/static/editor.js"></script>
 <script src="/static/alive.js"></script>
+<script src="/static/icons.js"></script>
 <script src="/static/shell.js"></script>
 </body>
 </html>

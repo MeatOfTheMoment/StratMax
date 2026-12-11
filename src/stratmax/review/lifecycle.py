@@ -118,6 +118,26 @@ class BusyMiddleware:
                 self.life.busy -= 1
 
 
+# --- the running code vs the files on disk ---------------------------------------------------------------------------
+def code_stamp() -> float:
+    """The newest change to StratMax's Python files. The pages are read fresh from disk, the Python code only at the
+    start: after an update the two differ until StratMax restarts, so the page says so (D-136)."""
+    import stratmax
+
+    root = Path(stratmax.__file__).parent
+    return max((p.stat().st_mtime for p in root.rglob("*.py")), default=0.0)
+
+
+def code_endpoint(started_stamp: float):
+    """GET /api/code: whether StratMax's files changed since this copy started."""
+    from starlette.responses import JSONResponse
+
+    def endpoint(_request):
+        return JSONResponse({"stale": code_stamp() > started_stamp + 1})
+
+    return endpoint
+
+
 # --- one copy at a time -----------------------------------------------------------------------------------------------
 def _pid_alive(pid: int) -> bool:
     if pid <= 0:
@@ -202,6 +222,8 @@ __all__ = [
     "Lifecycle",
     "alive_endpoint",
     "clear_state",
+    "code_endpoint",
+    "code_stamp",
     "free_port",
     "running",
     "watch",

@@ -29,6 +29,8 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from stratmax.chat import memory as MEM
+from stratmax.chat import service as AI
 from stratmax.review import lifecycle as LC
 from stratmax.review import menu as MENU
 from stratmax.services import clips as CL
@@ -40,9 +42,11 @@ from stratmax.services import playbook as PS
 from stratmax.services import review as RV
 from stratmax.services import situations as SI
 from stratmax.services import updates as UP
+from stratmax.services import utilityviews as UV
 from stratmax.services.analysis import AnalysisError
 from stratmax.services.core import App, NotFound
 from stratmax.settings.loader import ConfigError
+from stratmax.storage import catalog
 from stratmax.storage.lock import DatabaseBusy
 
 STATIC = Path(__file__).parent / "static"
@@ -72,13 +76,15 @@ def _int(v: str | None) -> int | None:
 
 def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = None) -> Starlette:
     life = life or LC.Lifecycle()  # app mode (D-108) watches it; plain `review serve` only counts pages
+    code_at_start = LC.code_stamp()  # pages warn when the files on disk are newer (D-136)
     mistakes: dict[str, list] = {}
     token = token or secrets.token_urlsafe(24)
 
     def handled(fn):
         async def endpoint(request: Request):
             try:
-                return JSONResponse(fn(request))
+                with catalog.session():  # the request's reads share one connection (D-147)
+                    return JSONResponse(fn(request))
             except (AnalysisError, NotFound) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=404)
             except ConfigError as exc:
@@ -91,9 +97,9 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
 
         return endpoint
 
-    def writer(fn):
+    def writer(fn, in_thread: bool = False):
         """A change (map editor, drawings, playlists, clips): token, JSON, this server's own page only (see the
-        module docstring). `fn(request, data)` returns the JSON answer."""
+        module docstring). `fn(request, data)` returns the JSON answer; `in_thread` for ones that go online."""
 
         async def endpoint(request: Request):
             if not secrets.compare_digest(request.headers.get(TOKEN_HEADER, ""), token):
@@ -113,7 +119,7 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
             if not isinstance(data, dict):
                 return JSONResponse({"error": "send a JSON object"}, status_code=400)
             try:
-                res = fn(request, data)
+                res = await run_in_threadpool(fn, request, data) if in_thread else fn(request, data)
             except (ConfigError, AnalysisError, NotFound) as exc:
                 return JSONResponse({"error": str(exc)}, status_code=400)
             except DatabaseBusy as exc:
@@ -125,6 +131,20 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
             return JSONResponse(res)
 
         return endpoint
+
+    def zones_export(r: Request):
+        """The map's saved zone file as a download (D-123)."""
+        from starlette.responses import Response
+
+        try:
+            name, text = ME.export_zones(app, r.path_params["map"])
+        except ConfigError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=404)
+        return Response(
+            text.encode("utf-8"),
+            media_type="application/x-yaml",
+            headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"},
+        )
 
     def map_writer(fn):
         return writer(lambda r, d: fn(r.path_params["map"], d))
@@ -232,6 +252,8 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
         "@connect_claude_code": AA.connect_claude_code,
         "@money_recheck": AA.money_recheck,
         "@faceit_status": AA.faceit_status,
+        "@faceit_sync": AA.faceit_sync,
+        "@faceit_missing": AA.faceit_missing,
         "@export_cs2": AA.export_cs2,
         "@notes_list": AA.notes_list,
         "@notes_add": AA.notes_add,
@@ -241,6 +263,9 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
         "@presets_overview": AA.presets_overview,
         "@preset_save": AA.preset_save,
         "@faceit_key": AA.faceit_key,
+        "@connections": AA.connections,
+        "@connection_key": AA.connection_key,
+        "@connection_check": AA.connection_check,
     }
 
     async def tools_described() -> dict[str, dict]:
@@ -287,7 +312,7 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
                 tools = [_live(t, {"name": t, **info[t]}) for t in o.get("tools", []) if t in info]
                 opts.append({**o, "tools": tools})
             sections.append({**s, "options": opts})
-        return JSONResponse({"sections": sections})
+        return JSONResponse({"sections": sections, "top": MENU.TOP_TABS, "moved": MENU.MOVED, "folded": MENU.FOLDED})
 
     async def run_tool(request: Request):
         """Run one of the menu's tools with the page's arguments: the same call (and privacy pass) as over MCP."""
@@ -347,6 +372,31 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
             return JSONResponse({"error": "no such clip"}, status_code=404)
         return FileResponse(folder / name, media_type="image/gif", headers={"Cache-Control": "no-store"})
 
+    async def ai_file(request: Request):
+        """A document the chat made (D-138), by name only, shown in the browser."""
+        from stratmax.services.documents import path_of
+
+        p = path_of(app, request.path_params["name"])
+        if p is None:
+            return JSONResponse({"error": "no such document"}, status_code=404)
+        kind = "application/pdf" if p.suffix == ".pdf" else "text/html"
+        headers = {
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+        }
+        return FileResponse(p, media_type=kind, headers=headers, content_disposition_type="inline", filename=p.name)
+
+    def ai_file_reveal(_r: Request, d: dict):
+        import subprocess
+
+        from stratmax.services.documents import path_of
+
+        p = path_of(app, str(d.get("name") or ""))
+        if p is None:
+            raise AnalysisError("that document is gone")
+        subprocess.Popen(["explorer", f"/select,{p}"])  # noqa: S607 - Windows Explorer, a path StratMax made
+        return {"shown": p.name}
+
     def round_payload(request: Request):
         mid, rn = request.path_params["mid"], int(request.path_params["rn"])
         if mid not in mistakes:
@@ -360,9 +410,481 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
             return JSONResponse({"error": str(exc)}, status_code=404)
         return FileResponse(path, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
+    from starlette.concurrency import run_in_threadpool
+
+    from stratmax.services import steam as ST
+    from stratmax.services import teampage as TP
+
+    def _ids(r: Request) -> list[str]:
+        return [i for i in (r.query_params.get("ids") or "").split(",") if i][:60]
+
+    def threaded(fn):
+        """Like handled, for answers that may go online (Steam, FACEIT): off the event loop."""
+
+        async def endpoint(request: Request):
+            try:
+                return JSONResponse(await run_in_threadpool(fn, request))
+            except (AnalysisError, NotFound) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=404)
+            except Exception:
+                log.exception("app request failed")
+                return JSONResponse({"error": "something went wrong; see data/logs"}, status_code=500)
+
+        return endpoint
+
+    def faceit_team(r: Request):
+        """FACEIT's scoreboard view of one opponent for The Ops (D-122); never raises to the page."""
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit_scout as FS
+
+        name = (r.query_params.get("name") or "").strip()[:100]
+        if not name:
+            return {"found": False, "why": "no team given"}
+        try:
+            return FS.team_scout(
+                app,
+                name,
+                team_id=(r.query_params.get("fid") or "")[:40] or None,
+                refresh=r.query_params.get("refresh") == "1",
+            )
+        except FaceitError as exc:
+            return {"found": False, "why": str(exc)}
+        except Exception:
+            log.exception("faceit team scouting failed")
+            return {"found": False, "why": "FACEIT could not be reached"}
+
+    def _prep_args(q) -> dict:
+        steps = [x.strip()[:20] or None for x in str(q.get("steps") or "").split(",")][:12] if q.get("steps") else []
+        return {
+            "opponent": str(q.get("team") or "")[:100],
+            "best_of": str(q.get("format") or "bo3")[:5],
+            "first": str(q.get("first") or "us")[:5],
+            "steps": steps,
+            "faceit_team_id": str(q.get("fid") or "")[:40] or None,
+        }
+
+    def team_roles(r: Request):
+        """Provisional roles per player for My Team's cards and The Ops (Phase 14, D-143); a refusal is a message."""
+        from stratmax.services import roles as RL
+
+        team = (r.query_params.get("team") or "my team").strip()[:100]
+        why = RL.allowed_team(app, team)
+        if why:
+            return {"allowed": False, "why": why}
+        return {"allowed": True, **RL.team_roles(app, team)}
+
+    def prep(r: Request):
+        """Match prep and the veto walkthrough for The Ops > Prep (Phase 14, D-143)."""
+        from stratmax.services import matchprep as MP
+
+        return MP.match_prep(app, **_prep_args(r.query_params))
+
+    def prep_pdf(_r: Request, d: dict):
+        from stratmax.services import matchprep as MP
+
+        return MP.save_pdf(app, MP.match_prep(app, **_prep_args(d)))
+
+    def match_report_view(r: Request):
+        """A match report for Demos > Match report (Phase 15, D-145); the page may show private plays."""
+        from stratmax.services import matchreport as MR
+
+        ref = (r.query_params.get("match") or "").strip()
+        if not ref:
+            raise AnalysisError("pick a match")
+        return MR.match_report(app, ref, include_private_plays=True)
+
+    def their_plays(r: Request):
+        """The Ops > a team > Their plays (Phase 15, D-145); a refusal (not scouted) is a message."""
+        from stratmax.services import tactics as TA
+
+        p = r.query_params
+        team = (p.get("team") or "my team").strip()[:100]
+        why = TA.allowed(app, team)
+        if why:
+            return {"allowed": False, "why": why}
+        return {
+            "allowed": True,
+            **TA.their_plays(app, team, p.get("map") or "", p.get("side") or "T", p.get("buy") or "full"),
+        }
+
+    def their_play_save(_r: Request, d: dict):
+        from stratmax.services import tactics as TA
+
+        return TA.save_as_play(
+            app,
+            str(d.get("team") or "")[:100],
+            str(d.get("map") or ""),
+            str(d.get("side") or "T"),
+            int(d.get("group") or 0),
+            str(d.get("name") or "")[:80],
+            str(d.get("buy") or "full"),
+        )
+
+    def match_report_pdf(_r: Request, d: dict):
+        from stratmax.services import matchreport as MR
+
+        rep = MR.match_report(app, str(d.get("match") or ""), include_private_plays=True)
+        return MR.save_pdf(app, rep, with_clips=bool(d.get("clips")))
+
+    def prep_reveal(_r: Request, d: dict):
+        import subprocess
+
+        from stratmax.services.documents import path_of
+
+        p = path_of(app, str(d.get("name") or ""))
+        if p is None:
+            raise AnalysisError("that document is gone")
+        subprocess.Popen(["explorer", f"/select,{p}"])  # noqa: S607 - Windows Explorer, a path StratMax made
+        return {"shown": p.name}
+
+    def faceit_next(r: Request):
+        """My team's next FACEIT league match for the Overview (D-124); never raises to the page."""
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit as FA
+        from stratmax.services import faceit_next as FN
+
+        if not FA.api_key():
+            return {"configured": False, "why": "add your FACEIT key under Settings > Connections"}
+        try:
+            return FN.next_matches(app)
+        except FaceitError as exc:
+            return {"configured": True, "next": None, "matches": [], "error": str(exc)}
+        except Exception:
+            log.exception("faceit next match failed")
+            return {"configured": True, "next": None, "matches": [], "error": "FACEIT could not be reached"}
+
+    def faceit_next_add(_r: Request, d: dict):
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit_next as FN
+
+        try:
+            return FN.add_link(app, str(d.get("link") or ""))
+        except (FaceitError, ValueError) as exc:
+            raise ConfigError(str(exc)) from exc  # shown on the page as it is
+
+    def faceit_next_remove(_r: Request, d: dict):
+        from stratmax.services import faceit_next as FN
+
+        return FN.remove_link(app, str(d.get("id") or "")[:60])
+
+    # --- Benchmarks > FACEIT divisions (D-130): a division preset's seasons, teams and matches on FACEIT
+    def faceit_division(r: Request):
+        """Never raises to the page: no key, a FACEIT problem or a bad pick come back as `error`."""
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit as FA
+        from stratmax.services import faceit_div as FD
+
+        q = r.query_params
+        presets = FD.faceit_presets(app)
+        if not FA.api_key():
+            return {"configured": False, "presets": presets, "why": "add your FACEIT key under Settings > Connections"}
+        pick = q.get("preset") or (presets[0]["id"] if presets else "")
+        if not pick:
+            return {"configured": True, "presets": [], "error": "no division presets: add one in Benchmarks > presets"}
+        try:
+            season = int(q["season"]) if q.get("season") else None
+            return {
+                "configured": True,
+                "presets": presets,
+                **FD.division(app, pick, season=season, team=q.get("team") or None),
+            }
+        except (FaceitError, ValueError) as exc:
+            return {"configured": True, "presets": presets, "preset": pick, "error": str(exc)}
+        except Exception:
+            log.exception("faceit division failed")
+            return {"configured": True, "presets": presets, "preset": pick, "error": "FACEIT could not be reached"}
+
+    def faceit_division_link(_r: Request, d: dict):
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit_div as FD
+
+        try:
+            return FD.add_link(app, str(d.get("preset") or ""), str(d.get("link") or ""))
+        except (FaceitError, ValueError) as exc:
+            raise ConfigError(str(exc)) from exc
+
+    def faceit_division_target(_r: Request, d: dict):
+        from stratmax.services import faceit_div as FD
+
+        return FD.set_target(app, str(d.get("preset") or ""), str(d.get("team") or "")[:120], bool(d.get("on")))
+
+    # --- the Overview's Next step card (D-131)
+    from stratmax.services import setup_steps as SS
+
+    def setup_skip(_r: Request, d: dict):
+        return SS.skip(app, str(d.get("step") or ""), undo=bool(d.get("undo")))
+
+    # --- the Benchmarks page cards (D-131)
+    from stratmax.services import benchpage as BP
+
+    def bench_page(r: Request):
+        try:
+            return BP.page(app, r.query_params.get("preset") or None)
+        except ValueError as exc:
+            return {"error": str(exc)}
+
+    def bench_download(r: Request):
+        """Card 4 for a FACEIT division: the target teams' matches on the target maps not stored yet."""
+        from stratmax.faceit.client import FaceitError
+        from stratmax.services import faceit as FA
+        from stratmax.services import faceit_div as FD
+
+        if not FA.api_key():
+            return {"configured": False, "why": "add your FACEIT key under Settings > Connections"}
+        try:
+            return {"configured": True, **FD.to_download(app, str(r.query_params.get("preset") or ""))}
+        except (FaceitError, ValueError) as exc:
+            return {"configured": True, "error": str(exc)}
+        except Exception:
+            log.exception("benchmark downloads list failed")
+            return {"configured": True, "error": "FACEIT could not be reached"}
+
+    def bench_maps(_r: Request, d: dict):
+        maps = d.get("maps")
+        if not isinstance(maps, list) or len(maps) > 20:
+            raise ValueError("pick the maps")
+        return BP.save_maps(
+            app, str(d.get("preset") or ""), [str(m) for m in maps], int(d.get("per_team_per_map") or 0)
+        )
+
+    def bench_teams(_r: Request, d: dict):
+        teams = d.get("teams")
+        if not isinstance(teams, list):
+            raise ValueError("give the teams as a list")
+        return BP.save_teams(app, str(d.get("preset") or ""), [str(t)[:120] for t in teams])
+
+    def bench_scouting(_r: Request, d: dict):
+        if not isinstance(d.get("all"), bool):
+            raise ValueError("all is true or false")
+        return BP.save_scouting(app, str(d.get("preset") or ""), d["all"])
+
+    def bench_refresh(_r: Request, d: dict):
+        from stratmax.services.wantlist import refresh
+
+        return refresh(app, str(d.get("preset") or "") or None)
+
+    # --- the Demos page cards (D-127): import in the background, the inbox, stored matches with type and tags
+    from stratmax.services import import_job as IJ
+
+    def _busy(d: int) -> None:
+        with life._lock:  # an import keeps StratMax running when the last tab closes (D-108)
+            life.busy += d
+
+    imports = IJ.ImportJob(app, busy=_busy)
+
+    def _as_config_error(fn):
+        def call(r: Request, d: dict):
+            try:
+                return fn(r, d)
+            except ValueError as exc:
+                raise ConfigError(str(exc)) from exc  # shown on the page as it is
+
+        return call
+
+    def import_pick(_r: Request, d: dict):
+        start = next((p for p in app.settings.inbox.paths if p.is_dir()), None)
+        return {"paths": IJ.pick(str(d.get("kind") or ""), start)}
+
+    def import_start(_r: Request, d: dict):
+        paths = d.get("paths") or []
+        if not isinstance(paths, list) or len(paths) > 500:
+            raise ValueError("give up to 500 paths")
+        return imports.start(str(d.get("kind") or ""), [str(p) for p in paths], d.get("match_type") or None)
+
+    def demo_type(_r: Request, d: dict):
+        return IJ.set_type(app, str(d.get("match") or ""), str(d.get("match_type") or ""))
+
+    def demos_missing(r: Request):
+        """The Missing demos card (D-127, from D-125); never raises to the page."""
+        from stratmax.services import faceit as FA
+
+        if not FA.api_key():
+            return {"configured": False, "why": "add your FACEIT key under Settings > Connections"}
+        try:
+            res = IJ.link_then_missing(app, refresh=r.query_params.get("refresh") == "1")
+        except ValueError as exc:
+            return {"configured": True, "error": str(exc)}
+        except Exception:
+            log.exception("missing demos failed")
+            return {"configured": True, "error": "FACEIT could not be reached"}
+        return {"configured": True, **res}
+
+    def cs2_delete(_r: Request, d: dict):
+        ids = d.get("match_ids")
+        if ids == "all":
+            return IJ.clear_cs2_copies(app)
+        if not isinstance(ids, list) or not ids or len(ids) > 5000:
+            raise ValueError("pick the copies to delete")
+        return IJ.clear_cs2_copies(app, [str(i) for i in ids])
+
+    def demo_delete(_r: Request, d: dict):
+        if imports.running:
+            raise ValueError("an import is running: delete the match once it has finished")
+        return IJ.delete_match(app, str(d.get("match") or ""))
+
+    def demo_cs2(_r: Request, d: dict):
+        return IJ.watch_in_cs2(app, str(d.get("match") or ""))
+
+    def demo_tag(_r: Request, d: dict):
+        return IJ.change_tag(app, str(d.get("match") or ""), str(d.get("tag") or ""), bool(d.get("remove")))
+
+    def faceit_links(r: Request):
+        from stratmax.services import faceit as FA
+
+        try:
+            return FA.player_links(app, _ids(r))
+        except Exception:
+            log.info("faceit links unavailable")
+            return {"links": {}, "why": "FACEIT could not be reached"}
+
+    # --- Ask StratMax (Phase 10, D-133) ---------------------------------------------------------------------------
+    def _ai(fn):
+        """An AI step: a ProviderError (no key, not signed in, unreachable) is a plain message for the page."""
+        from stratmax.chat.providers import ProviderError
+
+        def run(*args):
+            try:
+                return fn(*args)
+            except ProviderError as exc:
+                raise AnalysisError(str(exc)) from exc
+
+        return run
+
+    def ai_ask(_r: Request, d: dict):
+        _chat, jobs = AI.chat(app)
+        opt = lambda k: (str(d[k])[:200] or None) if d.get(k) else None  # noqa: E731
+        hist = d.get("history") if isinstance(d.get("history"), list) else None
+        q = str(d.get("question") or "")
+        return {"job": jobs.start(q, opt("provider"), opt("model"), opt("conversation"), hist, opt("resume"))}
+
+    def ai_status(r: Request):
+        return AI.chat(app)[1].status(r.path_params["job"])
+
+    def ai_key(_r: Request, d: dict):
+        return AI.set_key(app, str(d.get("provider") or ""), d.get("key"))
+
+    def ai_forget(_r: Request, d: dict):
+        AI.chat(app)[0].forget(str(d.get("conversation") or ""))
+        return {"forgotten": True}
+
+    def ai_memory_draft(_r: Request, d: dict):
+        from stratmax.chat.engine import clean_history
+
+        hist = clean_history(d.get("history") if isinstance(d.get("history"), list) else None)
+        opt = lambda k: (str(d[k])[:200] or None) if d.get(k) else None  # noqa: E731
+        return MEM.summarize(app, AI.chat(app)[0], hist, opt("provider"), opt("model"))
+
+    def ai_memory_update(_r: Request, d: dict):
+        on = d.get("enabled")
+        return MEM.update(app, str(d.get("id") or ""), d.get("title"), d.get("text"), None if on is None else bool(on))
+
+    async def avatar_file(request: Request):
+        try:
+            path = await run_in_threadpool(ST.avatar, app, request.path_params["sid"])
+        except AnalysisError:
+            path = None
+        if path is None:
+            return JSONResponse({"error": "no avatar"}, status_code=404)
+        kind = "image/png" if path.read_bytes()[:4] == b"\x89PNG" else "image/jpeg"
+        return FileResponse(path, media_type=kind, headers={"Cache-Control": "max-age=3600"})
+
     routes = [
+        Route("/team", page("team.html")),
+        Route("/ops", page("team.html")),
+        Route("/connections", page("connections.html")),
+        Route("/ask", page("ask.html")),
+        Route("/api/ai/providers", threaded(_ai(lambda r: AI.providers(app)))),
+        Route(
+            "/api/ai/models",
+            threaded(_ai(lambda r: AI.models(app, r.query_params.get("provider") or ""))),
+        ),
+        Route("/api/ai/ask", writer(_ai(ai_ask)), methods=["POST"]),
+        Route("/api/ai/ask/{job}", handled(_ai(ai_status))),
+        Route("/api/ai/key", writer(_ai(ai_key), in_thread=True), methods=["POST"]),
+        Route("/api/ai/forget", writer(_ai(ai_forget)), methods=["POST"]),
+        Route("/api/ai/file/{name}", ai_file),
+        Route("/api/ai/file-reveal", writer(_ai(ai_file_reveal)), methods=["POST"]),
+        Route("/api/ai/memory", handled(_ai(lambda r: {"memories": MEM.load(app), "max": MEM.MAX_MEMORIES}))),
+        Route("/api/ai/memory/draft", writer(_ai(ai_memory_draft), in_thread=True), methods=["POST"]),
+        Route(
+            "/api/ai/memory/add",
+            writer(_ai(lambda _r, d: MEM.add(app, d.get("title"), d.get("text"), d.get("conversation")))),
+            methods=["POST"],
+        ),
+        Route("/api/ai/memory/update", writer(_ai(ai_memory_update)), methods=["POST"]),
+        Route(
+            "/api/ai/memory/delete",
+            writer(_ai(lambda _r, d: MEM.delete(app, str(d.get("id") or "")))),
+            methods=["POST"],
+        ),
+        Route(
+            "/api/ai/claude/signin",
+            writer(_ai(lambda _r, _d: AI.sign_in()), in_thread=True),
+            methods=["POST"],
+        ),
+        Route("/api/team/cards", handled(lambda r: TP.my_team_cards(app))),
+        Route(
+            "/api/team/performance",
+            handled(lambda r: TP.performance(app, r.query_params.get("team") or "my team")),
+        ),
+        Route("/api/ops", handled(lambda r: TP.opponents(app))),
+        Route("/api/team/roles", threaded(team_roles)),
+        Route("/api/steam/profiles", threaded(lambda r: ST.profiles(app, _ids(r)))),
+        Route("/api/faceit/links", threaded(faceit_links)),
+        Route("/api/faceit/team", threaded(faceit_team)),
+        Route("/api/faceit/next", threaded(faceit_next)),
+        Route("/api/prep", threaded(prep)),
+        Route("/api/prep/pdf", writer(prep_pdf, in_thread=True), methods=["POST"]),
+        Route("/api/prep/reveal", writer(prep_reveal), methods=["POST"]),
+        Route("/api/match/report", threaded(match_report_view)),
+        Route("/api/match/report/pdf", writer(match_report_pdf, in_thread=True), methods=["POST"]),
+        Route("/api/team/plays", threaded(their_plays)),
+        Route("/api/team/plays/save", writer(their_play_save, in_thread=True), methods=["POST"]),
+        Route("/api/faceit/division", threaded(faceit_division)),
+        Route("/api/benchmarks/page", threaded(bench_page)),
+        Route("/api/benchmarks/download", threaded(bench_download)),
+        Route("/api/benchmarks/maps", writer(_as_config_error(bench_maps), in_thread=True), methods=["POST"]),
+        Route("/api/benchmarks/teams", writer(_as_config_error(bench_teams), in_thread=True), methods=["POST"]),
+        Route("/api/benchmarks/scouting", writer(_as_config_error(bench_scouting), in_thread=True), methods=["POST"]),
+        Route("/api/benchmarks/refresh", writer(_as_config_error(bench_refresh), in_thread=True), methods=["POST"]),
+        Route("/api/faceit/division/link", writer(faceit_division_link, in_thread=True), methods=["POST"]),
+        Route(
+            "/api/faceit/division/target",
+            writer(_as_config_error(faceit_division_target), in_thread=True),
+            methods=["POST"],
+        ),
+        Route("/api/faceit/next/add", writer(faceit_next_add, in_thread=True), methods=["POST"]),
+        Route("/api/faceit/next/remove", writer(faceit_next_remove), methods=["POST"]),
+        Route("/api/avatar/{sid}", avatar_file),
+        Route("/api/import/pick", writer(_as_config_error(import_pick), in_thread=True), methods=["POST"]),
+        Route("/api/import/start", writer(_as_config_error(import_start)), methods=["POST"]),
+        Route("/api/import/status", handled(lambda r: imports.status())),
+        Route("/api/demos/inbox", threaded(lambda r: IJ.inbox_waiting(app))),
+        Route(
+            "/api/demos/stored",
+            threaded(
+                lambda r: IJ.stored_matches(
+                    app,
+                    int(r.query_params.get("limit") or 25),
+                    int(r.query_params.get("offset") or 0),
+                    r.query_params.get("sort") or "played",
+                    r.query_params.get("desc") != "0",
+                    (r.query_params.get("type") or "")[:20],
+                    (r.query_params.get("tag") or "")[:60],
+                )
+            ),
+        ),
+        Route("/api/demos/missing", threaded(demos_missing)),
+        Route("/api/demos/cs2", threaded(lambda r: IJ.cs2_copies(app))),
+        Route("/api/demos/cs2/watch", writer(_as_config_error(demo_cs2), in_thread=True), methods=["POST"]),
+        Route("/api/storage", threaded(lambda r: IJ.storage_overview(app))),
+        Route("/api/storage/cs2/delete", writer(_as_config_error(cs2_delete), in_thread=True), methods=["POST"]),
+        Route("/api/demos/type", writer(_as_config_error(demo_type), in_thread=True), methods=["POST"]),
+        Route("/api/demos/tag", writer(_as_config_error(demo_tag), in_thread=True), methods=["POST"]),
+        Route("/api/demos/delete", writer(_as_config_error(demo_delete), in_thread=True), methods=["POST"]),
         Route("/api/ping", lambda r: JSONResponse({"app": "stratmax"})),
         Route("/api/alive", LC.alive_endpoint(life)),
+        Route("/api/code", LC.code_endpoint(code_at_start)),
         Route("/", root),
         Route("/replay", page("index.html")),
         *[Route(f"/{s['id']}", page("section.html")) for s in MENU.SECTIONS],
@@ -370,7 +892,9 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
         Route("/api/update", handled(lambda r: UP.status(app, force=r.query_params.get("force") == "1"))),
         Route("/api/update/install", writer(lambda r, d: UP.install(app)), methods=["POST"]),
         Route("/api/tool/{name}", run_tool, methods=["POST"]),
-        Route("/api/overview", handled(lambda r: OV.overview(app))),
+        Route("/api/overview", handled(lambda r: OV.overview(app, r.query_params.get("season")))),
+        Route("/api/setup/next", threaded(lambda r: SS.next_step(app))),
+        Route("/api/setup/skip", writer(_as_config_error(setup_skip), in_thread=True), methods=["POST"]),
         Route("/api/matches", handled(lambda r: RV.matches(app))),
         Route("/api/match/{mid}", handled(lambda r: RV.match_rounds(app, r.path_params["mid"]))),
         Route("/api/round/{mid}/{rn:int}", handled(round_payload)),
@@ -396,6 +920,18 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
             handled(
                 lambda r: MV.heatmap(
                     app, MV.MapFilters.from_params(r.query_params), r.query_params.get("kind") or "deaths"
+                )
+            ),
+        ),
+        Route(
+            "/api/views/utility",
+            handled(
+                lambda r: UV.utility(
+                    app,
+                    MV.MapFilters.from_params(r.query_params),
+                    r.query_params.get("types"),
+                    r.query_params.get("u_from"),
+                    r.query_params.get("u_to"),
                 )
             ),
         ),
@@ -522,6 +1058,12 @@ def make_app(app: App, token: str | None = None, life: LC.Lifecycle | None = Non
         Route(
             "/api/editor/{map}/zones",
             map_writer(lambda m, d: ME.save_zones(app, m, d.get("doc") or {}, d.get("base_version"))),
+            methods=["POST"],
+        ),
+        Route("/api/editor/{map}/zones/export", zones_export),
+        Route(
+            "/api/editor/{map}/zones/import",
+            map_writer(lambda m, d: ME.import_zones(app, m, d.get("text") or "")),
             methods=["POST"],
         ),
         Route(

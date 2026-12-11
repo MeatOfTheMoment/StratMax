@@ -102,10 +102,10 @@ def ingest(
     match_type: Annotated[str | None, typer.Option(help="official, scrim, pug, practice or trial.")] = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """Ingest demo files or archives into StratMax's storage."""
+    """Ingest demo files or archives into StratMax's storage; each file is removed once every demo in it is stored."""
     a = _app()
     try:
-        reports = services.ingest_paths(a, paths, _parse_scopes(scope), match_type)
+        reports = services.ingest_paths(a, paths, _parse_scopes(scope), match_type, remove_originals=True)
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc
     _out(reports, as_json, _report_text(reports))
@@ -561,6 +561,116 @@ def faceit_check(
     if res["rate_limit_headers"]:
         lines.append("  limits: " + ", ".join(f"{k}={v}" for k, v in res["rate_limit_headers"].items()))
     _out(res, as_json, "\n".join(lines))
+
+
+def sync_lines(res: dict) -> list[str]:
+    lines = [
+        f"Stored matches with a FACEIT id: {res['with_faceit_id']}; linked now: {len(res['linked'])}"
+        + (f", linked before: {res['already_linked']}" if res["already_linked"] else "")
+    ]
+    lines += [
+        f"  {m['match_id']}: {' vs '.join(t or '?' for t in m['teams'])}, {m['played_at'] or '-'} UTC, "
+        f"{m['competition'] or '-'}"
+        for m in res["linked"]
+    ]
+    lines += [f"  not linked {m['match_id']}: {m['why']}" for m in res["not_linked"]]
+    lines += [f"  match type set: {m['match_id']} -> {m['match_type']}" for m in res["type_set"]]
+    lines += [
+        f"  your type kept: {m['match_id']} is {m['yours']}, FACEIT says {m['faceit']}" for m in res["type_differs"]
+    ]
+    if res.get("problem"):
+        lines.append(f"  stopped: {res['problem']}")
+    h = res.get("found_by_history")
+    if h:
+        lines.append(
+            f"Your team's demos without a FACEIT id: {h.get('looked_for', 0)}; found in your players' FACEIT history: "
+            f"{len(h['linked'])}"
+        )
+        lines += [
+            f"  {m['match_id']}: {' vs '.join(t or '?' for t in m['teams'])}, {m['played_at'] or '-'} UTC, "
+            f"{m['competition'] or '-'}"
+            for m in h["linked"]
+        ]
+        lines += [
+            f"  not found {m['match_id']} ({' vs '.join(t or '?' for t in m['teams'])}): {m['why']}"
+            for m in h.get("not_found", [])
+        ]
+        lines += [f"  match type set: {m['match_id']} -> {m['match_type']}" for m in h.get("type_set", [])]
+        lines += [
+            f"  your type kept: {m['match_id']} is {m['yours']}, FACEIT says {m['faceit']}"
+            for m in h.get("type_differs", [])
+        ]
+        if h.get("problem"):
+            lines.append(f"  stopped: {h['problem']}")
+    return lines
+
+
+@faceit_app.command("sync")
+def faceit_sync(
+    refresh: Annotated[bool, typer.Option("--refresh", help="Look up matches that are linked already, too.")] = False,
+    as_json: JsonOpt = False,
+) -> None:
+    """Real date, competition and (when unknown) match type from FACEIT for stored demos with a FACEIT id (D-121)."""
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit
+
+    try:
+        res = faceit.sync(_app(), refresh)
+    except FaceitError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    _out(res, as_json, "\n".join(sync_lines(res)))
+
+
+@faceit_app.command("next")
+def faceit_next(
+    link: Annotated[str | None, typer.Argument(help="A FACEIT match room (or championship) link to add")] = None,
+    remove: Annotated[str | None, typer.Option("--remove", help="Forget a pasted match or championship id")] = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """My team's next FACEIT league match: watched leagues plus pasted match room links (D-124)."""
+    from datetime import datetime
+
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit_next as FN
+
+    a = _app()
+    try:
+        if remove:
+            FN.remove_link(a, remove)
+        res = FN.add_link(a, link) if link else FN.next_matches(a)
+    except (FaceitError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    lines = []
+    for m in res["matches"]:
+        ts = m["scheduled_ts"]
+        when = datetime.fromtimestamp(ts).strftime("%a %b %d %H:%M") if ts else "no time yet"
+        lines.append(f"{when}  vs {m['opponent']['name'] or '?'}  {m['competition'] or ''}  ({m['source']})")
+    lines = lines or ["No scheduled league match of your team found on FACEIT."]
+    _out(res, as_json, "\n".join(lines + [f"- {n}" for n in res["notes"]]))
+
+
+@faceit_app.command("demos")
+def faceit_demos_cmd(
+    show_all: Annotated[bool, typer.Option("--all", help="List stored matches too, not only missing ones")] = False,
+    refresh: Annotated[bool, typer.Option("--refresh", help="Ask FACEIT again instead of the kept copy")] = False,
+    as_json: JsonOpt = False,
+) -> None:
+    """My team's FACEIT league matches of the last year without a stored demo, with match room links (D-125)."""
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit_demos
+
+    try:
+        res = faceit_demos.my_league_matches(_app(), only_missing=not show_all, refresh=refresh)
+    except FaceitError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    lines = [
+        f"{m['date'] or '?'}  vs {m['against'] or '?'}  {m['result'] or ''} {m['score'] or ''}  [{m['demo']}]"
+        f"  {m['match_room'] or ''}"
+        for m in res["matches"]
+    ]
+    counts = ", ".join(f"{k}: {v}" for k, v in sorted(res["counts"].items()))
+    extra = [f"- {n}" for n in res["notes"] + res.get("problems", [])]
+    _out(res, as_json, "\n".join([*lines, f"Counts: {counts}", *extra]))
 
 
 economy_app = typer.Typer(no_args_is_help=True, help="Economy: money checks, buy types and the buy-type review.")
@@ -2578,6 +2688,35 @@ def connect_claude(
         )
     else:
         raise typer.Exit(1)
+
+
+@app.command("ask")
+def ask(
+    question: Annotated[str, typer.Argument(help="Your question, in quotes")],
+    provider: Annotated[
+        str | None, typer.Option("--provider", "-p", help="An AI from config/ai.yaml, e.g. claude_api or ollama")
+    ] = None,
+    model: Annotated[str | None, typer.Option("--model", "-m", help="A model of that AI")] = None,
+) -> None:
+    """Ask StratMax a question through an AI (Phase 10): it answers from StratMax's tools, with the cost shown."""
+    from stratmax.chat import service as AI
+    from stratmax.chat.providers import ProviderError
+
+    chat, _jobs = AI.chat(_app())
+
+    def show(e: dict) -> None:
+        if e.get("type") == "tool":
+            typer.echo(f"  (looking at: {e['name']})", err=True)
+
+    try:
+        res = chat.ask(question, provider, model, on_event=show)
+    except ProviderError as exc:
+        typer.echo(f"Could not ask: {exc}", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(res["text"])
+    typer.echo(f"\n[{res['provider_label']} · {res['model']} · {res['cost_note']} · {len(res['tool_calls'])} tools]")
+    if res["stopped"]:
+        typer.echo(f"[{res['stopped']}]")
 
 
 @app.command("map-files")

@@ -17,6 +17,7 @@ import polars as pl
 import yaml
 
 from stratmax.settings.loader import ConfigError
+from stratmax.settings.yamlcache import load_yaml
 
 
 @dataclass(frozen=True)
@@ -31,7 +32,8 @@ class Preset:
     max_maps_per_team_per_map: int | None = None
     patch_cutoff: date | None = None
     teams: tuple[str, ...] = ()  # empty = all
-    scouting: tuple[str, ...] = ()
+    scouting: tuple[str, ...] = ()  # teams whose full scouting views may use these demos
+    scout_all: bool = False  # `scouting: all`: every team in this preset's demos (D-132)
     min_player_rounds: int = 20
     raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
@@ -49,9 +51,12 @@ def load_presets(config_dir: Path) -> dict[str, Preset]:
     out: dict[str, Preset] = {}
     for path in sorted(folder.glob("*.yaml")) if folder.is_dir() else []:
         try:
-            d = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            d = load_yaml(path) or {}
             rules = d.get("rules") or {}
             teams = d.get("teams")
+            scout = d.get("scouting")
+            scout_all = isinstance(scout, str) and scout.strip().lower() == "all"
+            named = [scout] if isinstance(scout, str) else scout or []
             p = Preset(
                 id=str(d["id"]),
                 name=str(d.get("name") or d["id"]),
@@ -63,7 +68,8 @@ def load_presets(config_dir: Path) -> dict[str, Preset]:
                 max_maps_per_team_per_map=rules.get("max_maps_per_team_per_map"),
                 patch_cutoff=_date(rules.get("patch_cutoff")),
                 teams=() if teams in (None, "all") else tuple(str(t) for t in teams),
-                scouting=tuple(str(t) for t in d.get("scouting") or ()),
+                scouting=() if scout_all else tuple(str(t) for t in named),
+                scout_all=scout_all,
                 min_player_rounds=int(d.get("min_player_rounds") or 20),
                 raw=d,
             )

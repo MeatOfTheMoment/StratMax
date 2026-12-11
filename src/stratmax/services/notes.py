@@ -149,7 +149,7 @@ class Notes:
             note = dict(data[sid][i])
             if via_ai and not S.is_shareable(note, status.get(int(sid), (None, None))[0]):
                 raise S.NoteError(
-                    "this note is not shared with AI clients; change it in StratMax on this PC (menu 3.4)"
+                    "this note is not shared with AI clients; change it in StratMax on this PC (Teams > Team notes)"
                 )
             new_cat = category or note["category"]
             new_text = note["text"] if text is None else text
@@ -172,7 +172,7 @@ class Notes:
             sid, i = S.find(data, note_id)
             if via_ai and not S.is_shareable(data[sid][i], status.get(int(sid), (None, None))[0]):
                 raise S.NoteError(
-                    "this note is not shared with AI clients; delete it in StratMax on this PC (menu 3.4)"
+                    "this note is not shared with AI clients; delete it in StratMax on this PC (Teams > Team notes)"
                 )
             category = data[sid][i].get("category")
             del data[sid][i]

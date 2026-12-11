@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import concurrent.futures as cf
+import logging
+import multiprocessing
+import os
+import sys
 import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
+from stratmax.analytics.stats import mark_match_end_deaths
 from stratmax.ingest import normalize as N
 from stratmax.ingest.parsers import awpy_adapter, demoparser2_adapter
 from stratmax.settings import Settings
 from stratmax.settings.gamedata import EconomyRules, PriceTable, ResolvedRules, resolve_economy_rules
+
+log = logging.getLogger("stratmax.ingest")
 
 
 @dataclass
@@ -63,14 +72,101 @@ def _team_names(match_players: pl.DataFrame) -> dict[str, str | None]:
     return out
 
 
+def _timed(fn: Callable[..., Any], *args: Any) -> tuple[Any, float]:
+    t0 = time.monotonic()
+    out = fn(*args)
+    return out, time.monotonic() - t0
+
+
+def _worker_start() -> None:
+    sys.stdout = sys.stderr  # the MCP server's stdout is its protocol: nothing a worker prints may land there
+
+
+class _Later:
+    """A pass run when its result is first asked for (one process: the passes run in the original order)."""
+
+    def __init__(self, fn: Callable[..., Any], args: tuple[Any, ...]) -> None:
+        self.fn, self.args, self.done = fn, args, None
+
+    def result(self) -> tuple[Any, float]:
+        if self.done is None:
+            self.done = _timed(self.fn, *self.args)
+        return self.done
+
+
+class _Passes:
+    """Runs the parser passes over the demo file. With more than one worker they run at once in worker processes
+    (D-147): awpy and demoparser2 hold Python's lock while they parse, so threads would not help. Every pass is a
+    pure function of the file, so the results are the same either way."""
+
+    def __init__(self, workers: int) -> None:
+        self.pool: cf.ProcessPoolExecutor | None = None
+        if workers > 1:
+            ctx = multiprocessing.get_context("spawn")
+            self.pool = cf.ProcessPoolExecutor(max_workers=workers, mp_context=ctx, initializer=_worker_start)
+
+    def start(self, fn: Callable[..., Any], *args: Any) -> cf.Future | _Later:
+        return self.pool.submit(_timed, fn, *args) if self.pool else _Later(fn, args)
+
+    def close(self) -> None:
+        if self.pool is not None:
+            self.pool.shutdown(wait=True, cancel_futures=True)
+
+
 def parse_demo(path: Path, settings: Settings, prices: PriceTable, rules: EconomyRules) -> ParsedMatch:
+    workers = max(1, min(settings.ingest.parse_workers, os.cpu_count() or 1))
+    if workers > 1:
+        try:
+            return _parse(path, settings, prices, rules, workers)
+        except cf.process.BrokenProcessPool:
+            log.warning("parsing in %d worker processes failed; parsing %s in this process instead", workers, path.name)
+    return _parse(path, settings, prices, rules, 1)
+
+
+def _parse(path: Path, settings: Settings, prices: PriceTable, rules: EconomyRules, workers: int) -> ParsedMatch:
+    passes = _Passes(workers)
+    try:
+        return _parse_with(path, settings, prices, rules, passes)
+    finally:
+        passes.close()
+
+
+def _parse_with(
+    path: Path, settings: Settings, prices: PriceTable, rules: EconomyRules, passes: _Passes
+) -> ParsedMatch:
+    t_start = time.monotonic()
+    D = demoparser2_adapter
+    # every pass that needs only the file starts now; the order puts the longest first
+    awpy_job = passes.start(awpy_adapter.parse, path, settings.ingest.snapshot_seconds)
+    ticks_job = passes.start(D.full_ticks, path)
+    events_job = passes.start(D.round_events, path)
+    spend_job = passes.start(D.spend_changes, path)
+    pickups_job = passes.start(D.item_pickups, path)
+    inventory_job = passes.start(D.inventory_changes, path)
+    flags_job = passes.start(D.kill_flags, path)
+    inputs_job = passes.start(D.inputs, path)
+
     timings: dict[str, float] = {}
+    a, timings["awpy"] = awpy_job.result()
+    window = round(settings.ingest.input_history_window_seconds * a.tick_rate)
+    history_job = None
+    if window:  # needs only awpy's events, so it starts as soon as awpy is done
+        event_ticks = (
+            pl.concat(
+                [
+                    a.tables["shots"].select(pl.col("tick").cast(pl.Int32)),
+                    a.tables["damages"].select(pl.col("tick").cast(pl.Int32)),
+                    a.tables["kills"].select(pl.col("tick").cast(pl.Int32)),
+                ]
+            )["tick"]
+            .unique()
+            .to_list()
+        )
+        history_job = passes.start(D.input_history, path, N.history_window_ticks(event_ticks, window))
+    events, t_events = events_job.result()
     t0 = time.monotonic()
-    a = awpy_adapter.parse(path, settings.ingest.snapshot_seconds)
-    timings["awpy"] = time.monotonic() - t0
-    t0 = time.monotonic()
-    rec = N.reconcile_rounds(a.tables["rounds"], demoparser2_adapter.round_events(path))
-    timings["rounds"] = time.monotonic() - t0
+    rec = N.reconcile_rounds(a.tables["rounds"], events)
+    timings["rounds"] = t_events + time.monotonic() - t0
     raw_rounds = rec.rounds
     if raw_rounds.height == 0:
         raise awpy_adapter.DemoParseError("the demo has no completed rounds")
@@ -79,7 +175,7 @@ def parse_demo(path: Path, settings: Settings, prices: PriceTable, rules: Econom
 
     t0 = time.monotonic()
     labels = N.sample_ticks(raw_rounds)
-    everyone = demoparser2_adapter.sample(path, demoparser2_adapter.ECON_FIELDS, labels["tick"].to_list())
+    everyone, _ = passes.start(D.sample, path, D.ECON_FIELDS, labels["tick"].to_list()).result()
     samples = N.without_coaches(everyone)
     timings["economy_samples"] = time.monotonic() - t0
 
@@ -100,50 +196,28 @@ def parse_demo(path: Path, settings: Settings, prices: PriceTable, rules: Econom
     side_rows = sides_of(samples)
     teams, ct_team = N.team_assignment(side_rows)
 
-    kills_r = N.mark_server_slays(N.assign_round(a.tables["kills"], raw_rounds))
+    # FACEIT's removals after the match ended are not deaths either (D-152)
+    kills_r = mark_match_end_deaths(N.mark_server_slays(N.assign_round(a.tables["kills"], raw_rounds)), raw_rounds)
     counted_kills = kills_r.filter(~pl.col("server_slay"))
     bomb_r = N.assign_round(a.tables["bomb"], raw_rounds)
     items_r = N.assign_round(a.tables["item_events"], raw_rounds)
     rounds = N.build_rounds(raw_rounds, ct_team, counted_kills, bomb_r, max_rounds)
-    t0 = time.monotonic()
-    spend = demoparser2_adapter.spend_changes(path)
-    pickups = demoparser2_adapter.item_pickups(path)
-    timings["purchases"] = time.monotonic() - t0
+    # each step's time is its pass's own time (in a worker it overlaps the others; "wall" is the whole parse)
+    spend, t_spend = spend_job.result()
+    pickups, t_pickups = pickups_job.result()
+    timings["purchases"] = t_spend + t_pickups
     purchases = N.reconstruct_purchases(spend, pickups, raw_rounds, prices)
     econ_rounds = N.build_player_rounds(raw_rounds, samples, teams, counted_kills, purchases, prices)
 
-    t0 = time.monotonic()
-    ticks = demoparser2_adapter.full_ticks(path)
-    timings["full_ticks"] = time.monotonic() - t0
-    t0 = time.monotonic()
-    inventory = demoparser2_adapter.inventory_changes(path)
-    flags = demoparser2_adapter.kill_flags(path)
-    timings["inventory"] = time.monotonic() - t0
-    t0 = time.monotonic()
-    inputs = demoparser2_adapter.inputs(path)
-    timings["inputs"] = time.monotonic() - t0
+    ticks, timings["full_ticks"] = ticks_job.result()
+    inventory, t_inventory = inventory_job.result()
+    flags, t_flags = flags_job.result()
+    timings["inventory"] = t_inventory + t_flags
+    inputs, timings["inputs"] = inputs_job.result()
     coverage = N.input_coverage(ticks, inputs, raw_rounds)
     player_rounds = econ_rounds.join(coverage, on=["round_num", "steamid"], how="left")
 
-    window = round(settings.ingest.input_history_window_seconds * a.tick_rate)
-    event_ticks = (
-        pl.concat(
-            [
-                a.tables["shots"].select(pl.col("tick").cast(pl.Int32)),
-                a.tables["damages"].select(pl.col("tick").cast(pl.Int32)),
-                a.tables["kills"].select(pl.col("tick").cast(pl.Int32)),
-            ]
-        )["tick"]
-        .unique()
-        .to_list()
-    )
-    t0 = time.monotonic()
-    history = (
-        demoparser2_adapter.input_history(path, N.history_window_ticks(event_ticks, window))
-        if window
-        else (pl.DataFrame())
-    )
-    timings["input_history"] = time.monotonic() - t0
+    history, timings["input_history"] = history_job.result() if history_job else (pl.DataFrame(), 0.0)
 
     team_rounds = N.build_team_rounds(player_rounds, rounds)
     ruleset = resolve_economy_rules(rules, a.convars)
@@ -218,6 +292,7 @@ def parse_demo(path: Path, settings: Settings, prices: PriceTable, rules: Econom
         duration = float(a.header.get("playback_time")) if a.header.get("playback_time") else None
     except TypeError, ValueError:
         duration = None
+    timings["wall"] = time.monotonic() - t_start
     return ParsedMatch(
         fingerprint=fp,
         match_id=match_id,

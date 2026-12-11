@@ -9,7 +9,7 @@ import polars as pl
 
 from stratmax.maps.picture import zone_picture
 from stratmax.maps.zones import load_zone_map
-from stratmax.queries.load import MatchFilter, norm_map, position_samples, select_matches
+from stratmax.queries.load import MatchFilter, norm_map, position_samples_many, select_matches
 from stratmax.services.core import App
 
 
@@ -17,7 +17,7 @@ def zones_picture(app: App, map_name: str, out: Path | None = None) -> dict[str,
     m = norm_map(map_name)
     zm = load_zone_map(app.settings.mapdata_dir, m)
     matches = select_matches(app.layout, MatchFilter(scope="all", map_name=m), app.timeout)
-    parts = [position_samples(app.layout, mid, 16, app.timeout) for mid in matches["match_id"].to_list()]
+    parts = position_samples_many(app.layout, matches["match_id"].to_list(), 16, app.timeout)
     samples = pl.concat([p for p in parts if p.height]) if any(p.height for p in parts) else None
     out = out or app.settings.project_root / "docs" / "maps" / f"{m}-zones.png"
     res = zone_picture(zm, out, samples)
@@ -27,7 +27,8 @@ def zones_picture(app: App, map_name: str, out: Path | None = None) -> dict[str,
         assigned = zm.assign(samples)
         res["position_samples"] = assigned.height
         res["share_by_source"] = {
-            k: round(v / assigned.height, 4) for k, v in assigned.group_by("zone_source").len().rows()
+            k: round(v / assigned.height, 4)
+            for k, v in assigned.group_by("zone_source").len().sort("zone_source").rows()
         }
     return res
 

@@ -19,7 +19,7 @@ class InboxSettings(_Strict):
     paths: list[Path] = Field(default_factory=list)
     poll_seconds: int = Field(30, ge=5, le=3600)
     stable_seconds: float = Field(5.0, ge=0, le=600)
-    after_ingest: Literal["keep", "delete"] = "keep"
+    after_ingest: Literal["keep", "delete"] = "delete"  # no longer used (D-128): originals go once stored
     default_scopes: list[str] = Field(default_factory=list)
     default_match_type: str = "unknown"
     benchmark_folder: str = Field("benchmarks", min_length=1, pattern=r'^[^\\/:*?"<>|.][^\\/:*?"<>|]*$')
@@ -42,6 +42,7 @@ class IngestSettings(_Strict):
     snapshot_seconds: float = Field(0.5, gt=0, le=10)
     input_history_window_seconds: float = Field(1.0, ge=0, le=10)
     input_coverage_good: float = Field(0.8, ge=0, le=1)
+    parse_workers: int = Field(4, ge=1, le=8)
 
 
 class CS2Settings(_Strict):
@@ -57,6 +58,13 @@ class UpdateSettings(_Strict):
     check: bool = True
 
 
+class ConnectionSettings(_Strict):
+    # Phase 13 (D-120): Steam avatars and names for players on the app's pages (the Steam Web API with a key, or
+    # Steam's public profile feed without one), cached for `profile_days`
+    steam_profiles: bool = True
+    profile_days: int = Field(7, ge=1, le=90)
+
+
 class Settings(_Strict):
     project_root: Path  # the program (a source checkout, or the installed program folder)
     data_dir: Path
@@ -70,6 +78,7 @@ class Settings(_Strict):
     ingest: IngestSettings = Field(default_factory=IngestSettings)
     cs2: CS2Settings = Field(default_factory=CS2Settings)
     updates: UpdateSettings = Field(default_factory=UpdateSettings)
+    connections: ConnectionSettings = Field(default_factory=ConnectionSettings)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     @property

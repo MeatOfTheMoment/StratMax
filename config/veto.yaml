@@ -1,0 +1,35 @@
+# Match prep and veto walkthrough (Phase 14, D-143). Game knowledge as versioned data: check it against your
+# league's rules each season and change it here.
+
+# The map pool used when FACEIT can't tell (no key, or no league match of the opponent found). With FACEIT, the pool
+# of the opponent's latest league match is used (voting.map.entities). Checked on ESEA S59 replies, 2026-12-04.
+pool_checked: "2026-12-04, ESEA S59 (FACEIT match replies)"
+default_pool: [de_dust2, de_mirage, de_nuke, de_ancient, de_inferno, de_anubis, de_cache]
+
+# Veto sequences. who: first = the team that bans first, second = the other team. After the steps, the map left is
+# played (Bo1) or is the decider (Bo3). A pool with more maps than the steps leave gets extra alternating bans.
+formats:
+  bo1:   # FACEIT Bo1: bans in turn until one map is left
+    - {who: first, action: ban}
+    - {who: second, action: ban}
+    - {who: first, action: ban}
+    - {who: second, action: ban}
+    - {who: first, action: ban}
+    - {who: second, action: ban}
+  bo3:   # ban, ban, pick, pick, ban, ban, decider
+    - {who: first, action: ban}
+    - {who: second, action: ban}
+    - {who: first, action: pick}
+    - {who: second, action: pick}
+    - {who: first, action: ban}
+    - {who: second, action: ban}
+
+# How a map is scored for our suggestions (a guide, never a prediction; every reason shows its n):
+prior_rounds: 40          # round shares are pulled towards 50 % as if this many extra rounds were played (thin = ~50 %)
+prior_matches: 6          # FACEIT map records are pulled towards 50 % as if this many extra matches were played ...
+faceit_scale: 0.35        # ... and scaled down: a map win % swings much more than a round win %
+pool_bonus: 0.02          # our pool #1 gets this much (2 points of round share), the last pool map almost nothing
+thin_rounds: 24           # fewer of our rounds on a map than this ...
+thin_penalty: 0.03        # ... costs this much: maps we have hardly played are the ones to ban
+their_demo_min_rounds: 24 # their stored demos are used from this many rounds on a map, else their FACEIT record
+their_pick_min_matches: 2 # a map they might pick: played at least this many times (FACEIT, or stored demos)

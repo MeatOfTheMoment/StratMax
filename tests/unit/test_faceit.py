@@ -16,7 +16,7 @@ from stratmax.services.core import App
 from stratmax.storage import catalog
 
 KEY = "test-key-not-real"
-FID = "1-11bfed77-580a-49f5-a17e-46ef2403993a"
+FID = "1-543ae41c-3096-9be4-a285-95f496ecf9db"
 
 
 class Fake:
@@ -44,7 +44,7 @@ def test_match_ids_in_names():
     assert match_id_from_names("x.dem", f"{FID.upper()}-1-1.dem.zst") == FID
     assert match_id_from_names(f"{FID}-1-1.dem", f"{FID}-1-1.dem.zst", None) == FID
     assert match_id_from_names("Anubis-W-13-6_.dem", None) is None
-    other = FID.replace("11bf", "22bf")
+    other = "1-a9651533-92a9-efcb-d41e-5b5435411e2c"
     assert match_id_from_names(FID, other) is None  # two different ids: don't guess
     assert match_id_from_names(FID + "0") is None  # too long to be an id
 
@@ -198,3 +198,151 @@ def test_check_compares_players_and_stores_nothing(app):
     with catalog.read(app.layout, app.timeout) as con:
         n = con.execute("SELECT count(*) FROM matches WHERE faceit_match_id IS NOT NULL").fetchall()[0][0]
     assert n == 0
+
+
+# --- Phase 6b first part (D-121): match details for stored demos ---------------------------------------------------
+def _full(first_id: int, pick: str = "de_nuke", ctype: str = "championship") -> dict:
+    m = _match(first_id)
+    m["teams"]["faction1"]["faction_id"], m["teams"]["faction2"]["faction_id"] = "t-1", "t-2"
+    m.update(
+        match_id=FID,
+        competition_type=ctype,
+        competition_id="c-1",
+        region="NA",
+        finished_at=1_790_002_000,
+        best_of=1,
+        voting={"map": {"entities": [{"name": "Nuke"}], "pick": [pick]}},
+        results={"winner": "faction2", "score": {"faction1": 10, "faction2": 13}},
+        demo_url=["https://demos.faceit-cdn.net/x.dem.gz", "http://not-https/x"],
+        faceit_url="https://www.faceit.com/{lang}/cs2/room/" + FID,
+    )
+    return m
+
+
+def test_link_details_is_pure_and_strict():
+    demo = {str(100 + i): ("A" if i < 5 else "B") for i in range(10)}
+    row, why = F.link_details(_full(100), demo, "de_nuke")
+    assert row and "10 players" in why
+    assert (
+        row["team_a_faction"] == "faction1"
+        and row["winner"] == "faction2"
+        and (row["score1"], row["score2"]) == (10, 13)
+    )
+    assert row["map_pick"] == "de_nuke" and row["started_at"].year == 2026 and row["started_at"].tzinfo is None
+    assert json.loads(row["demo_urls"]) == ["https://demos.faceit-cdn.net/x.dem.gz"]
+    assert row["faceit_url"].startswith("https://www.faceit.com/en/")
+    swapped = {s: ("B" if k == "A" else "A") for s, k in demo.items()}
+    assert F.link_details(_full(100), swapped, "de_nuke")[0]["team_a_faction"] == "faction2"
+    assert F.link_details(_full(100, pick="de_mirage"), demo, "de_nuke") == (
+        None,
+        "FACEIT's map is de_mirage, the demo's de_nuke",
+    )
+    assert F.link_details(_full(103), demo, "de_nuke")[0] is None  # 7 shared
+    stand_in = _full(103)  # 7 in the rosters, 3 more as substitutes who played (one did not)
+    stand_in["teams"]["faction1"]["substitutes"] = [{"game_player_id": str(s), "playing": True} for s in (100, 101)]
+    stand_in["teams"]["faction1"]["substitutes"] += [{"game_player_id": "102", "playing": None}]
+    assert F.link_details(stand_in, demo, "de_nuke")[1].startswith("9 players")
+    assert F.link_details({}, demo, "de_nuke")[0] is None
+
+
+def test_sync_links_dates_and_keeps_owner_types(app, monkeypatch):
+    monkeypatch.setenv("FACEIT_API_KEY", KEY)
+    with catalog.write(app.layout, app.timeout) as con:
+        con.execute("UPDATE match_players SET team_key = CASE WHEN steamid < 105 THEN 'A' ELSE 'B' END")
+    c, fake, _ = make(ok(_full(100)))
+    res = F.sync(app, client=c, search=False)
+    assert [m["match_id"] for m in res["linked"]] == ["m_2"] and res["type_set"] == [
+        {"match_id": "m_2", "match_type": "official"}
+    ]
+    with catalog.read(app.layout, app.timeout) as con:
+        row = con.execute(
+            "SELECT played_at, played_at_source, competition, faceit_match_id, match_type "
+            "FROM matches WHERE match_id = 'm_2'"
+        ).fetchone()
+        fm = con.execute(
+            "SELECT faction1_id, team_a_faction, score2 FROM faceit_matches WHERE match_id='m_2'"
+        ).fetchone()
+    assert row[0].year == 2026 and row[1:] == ("faceit", "League", FID, "official") and fm == ("t-1", "faction1", 13)
+    assert F.sync(app, client=c, search=False)["already_linked"] == 1 and len(fake.calls) == 1  # nothing asked again
+    with catalog.write(app.layout, app.timeout) as con:
+        con.execute("UPDATE matches SET match_type = 'scrim' WHERE match_id = 'm_2'")
+    c, *_ = make(ok(_full(100)))
+    res = F.sync(app, refresh=True, client=c, search=False)
+    assert res["type_differs"] and res["type_differs"][0]["kept"] == "scrim" and not res["type_set"]
+    c, *_ = make(ok(_full(100, pick="de_inferno")))
+    res = F.sync(app, refresh=True, client=c, search=False)
+    assert not res["linked"] and "de_inferno" in res["not_linked"][0]["why"]
+
+
+# --- step 2 (D-122): finding our demos in FACEIT histories, scouting -------------------------------------------------
+def _hist(mid: str, first: int, score=(13, 9)) -> dict:
+    def side(start):
+        return {"team_id": f"t{start}", "players": [{"game_player_id": str(start + i)} for i in range(5)]}
+
+    return {
+        "match_id": mid,
+        "teams": {"faction1": side(first), "faction2": side(first + 5)},
+        "results": {"winner": "faction1", "score": {"faction1": score[0], "faction2": score[1]}},
+    }
+
+
+def test_history_candidates_need_players_and_score():
+    from stratmax.services import faceit_scout as FS
+
+    demo = {str(100 + i) for i in range(10)}
+    items = [_hist("a", 100), _hist("a", 100), _hist("b", 100, (13, 5)), _hist("c", 103), _hist("d", 100, (9, 13))]
+    assert [c["match_id"] for c in FS.candidates(items, demo, (9, 13))] == ["a", "d"]  # once each, score either way
+    assert FS.candidates([{"match_id": "x", "results": {"score": {"faction1": True}}}], demo, (1, 0)) == []
+
+
+def test_maps_of_bo1_and_bo3():
+    from stratmax.services import faceit_scout as FS
+
+    bo3 = {
+        "voting": {"map": {"pick": ["de_ancient", "inferno", "de_nuke"]}},
+        "detailed_results": [{"winner": "faction1"}, {"winner": "faction2"}, {}],
+    }
+    assert FS.maps_of(bo3, "faction2") == [("de_ancient", False), ("de_inferno", True)]
+    assert FS.maps_of({}, "faction1") == [] and FS.maps_of({"voting": "x"}, "faction1") == []
+
+
+def test_scout_without_a_linked_match_says_so(app):
+    from stratmax.services import faceit_scout as FS
+
+    res = FS.team_scout(app, "Nobody")
+    assert not res["found"] and "Sync" in res["why"] and res["source"] == FS.SOURCE
+
+
+def test_kept_replies_refresh_and_stand_in_when_faceit_is_down(tmp_path):
+    t = [1000.0]
+    cache = ReplyCache(tmp_path / "http.sqlite")
+    c, fake, _ = make(
+        ok({"v": 1}),
+        ok({"v": 2}),
+        Reply(503, {}, b""),
+        Reply(503, {}, b""),
+        Reply(503, {}, b""),
+        Reply(503, {}, b""),
+        Reply(404, {}, b""),
+        cache=cache,
+        clock=lambda: t[0],
+    )
+    assert c.get("teams/x", ttl=3600) == {"v": 1}
+    t[0] += 60
+    assert c.get("teams/x", ttl=3600) == {"v": 1} and len(fake.calls) == 1  # kept copy, not asked again
+    c.refresh = True
+    assert c.get("teams/x", ttl=3600) == {"v": 2} and len(fake.calls) == 2  # Refresh asks again
+    t[0] += 7200
+    assert c.get("teams/x", ttl=3600) == {"v": 2} and c.stale == 1  # FACEIT busy (4 tries): the older copy stands in
+    assert "2 hours ago" in c.data_age_note() and "could not be reached" in c.data_age_note()
+    with pytest.raises(FaceitError):
+        c.get("teams/y", ttl=3600)  # a 404 with nothing kept is still an error
+
+
+def test_a_finished_season_is_kept_longer():
+    from stratmax.services import faceit_demos as FD
+
+    day = 86400
+    assert FD.is_active([{"finished_at": 100 * day}], 110 * day)  # a match 10 days before it was asked
+    assert not FD.is_active([{"finished_at": 100 * day}], 130 * day)  # last match 30 days before: season over
+    assert FD.is_active([], 130 * day)  # nothing known: ask again soon

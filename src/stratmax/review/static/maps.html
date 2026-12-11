@@ -13,11 +13,11 @@
 <body>
 <header>
   <strong>StratMax</strong>
-  <nav><a href="/replay">Replay</a> <b>Heatmaps &amp; overlay</b> <a href="/playbook">Strat board</a> <a href="/editor">Map editor</a></nav>
   <div class="tabs" role="tablist" aria-label="View">
     <button data-mode="heatmap" class="on" role="tab">Heatmap</button>
     <button data-mode="overlay" role="tab">Round overlay</button>
     <button data-mode="search" role="tab">Situation search</button>
+    <button data-mode="utility" role="tab" title="Every smoke, molotov, flash and HE: where it was thrown from and where it landed">Utility</button>
   </div>
   <span id="status" class="muted"></span>
   <div id="levelbox" class="floorbtns" role="group" aria-label="Floor shown on the map" hidden>
@@ -85,6 +85,19 @@
           <label>most <input type="number" name="s_at_max" min="0" max="5" value="5"></label>
         </div>
       </div>
+      <div data-for="utility" hidden>
+        <h2>Utility</h2>
+        <div class="gtypes">
+          <label><input type="checkbox" name="gtype" value="smoke" checked> <span class="gk smoke"></span>Smoke</label>
+          <label><input type="checkbox" name="gtype" value="molotov" checked> <span class="gk molotov"></span>Molotov / incendiary</label>
+          <label><input type="checkbox" name="gtype" value="flashbang" checked> <span class="gk flashbang"></span>Flash</label>
+          <label><input type="checkbox" name="gtype" value="he" checked> <span class="gk he"></span>HE</label>
+        </div>
+        <div class="pair" title="Seconds after freeze end when the grenade was thrown">
+          <label>From s <input type="number" name="u_from" min="0" step="1" placeholder="0"></label>
+          <label>To s <input type="number" name="u_to" min="0" step="1" placeholder="end"></label>
+        </div>
+      </div>
       <button type="submit" class="primary">Show</button>
     </form>
     <h2>Save as a playlist</h2>
@@ -107,6 +120,11 @@
       <label>Strength <input type="range" id="gain" min="0.3" max="3" step="0.1" value="1"></label>
       <label><input type="checkbox" id="dots" checked> Dots (kills and deaths)</label>
       <span class="legendbar" aria-hidden="true"></span><span id="scale" class="muted"></span>
+    </div>
+    <div id="ucontrols" data-for="utility" hidden>
+      <label><input type="checkbox" id="u_rep"> Only throws that repeat</label>
+      <label title="Draw the throw lines (off: landings only)"><input type="checkbox" id="u_lines" checked> Lines</label>
+      <span class="muted small">Line from where it was thrown (small dot) to where it landed (shape by type). Click one for its rounds.</span>
     </div>
     <div id="scontrols" data-for="search" hidden>
       <span class="muted">Sketch:</span>
@@ -144,6 +162,14 @@
       <p class="muted small">Each at its closest moment; click one to watch it from 3 s before.</p>
       <ol id="slist"></ol>
     </div>
+    <div data-for="utility" hidden>
+      <h2 id="uhead">Throws that repeat</h2>
+      <p class="muted small">Same type, thrown from and landing in about the same place. Win % counts each round once.
+        Click one to draw only it and list its rounds.</p>
+      <ol id="ulist"></ol>
+      <h2 id="urhead" hidden>Rounds</h2>
+      <ol id="urounds"></ol>
+    </div>
     <div data-for="heatmap">
       <h2>Matches</h2>
       <ol id="mlist"></ol>
@@ -152,6 +178,7 @@
 </main>
 <script src="/static/maps.js"></script>
 <script src="/static/alive.js"></script>
+<script src="/static/icons.js"></script>
 <script src="/static/shell.js"></script>
 </body>
 </html>

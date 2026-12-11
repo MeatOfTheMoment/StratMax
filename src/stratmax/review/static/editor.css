@@ -26,6 +26,7 @@ main.editor { grid-template-columns: minmax(0, 1fr) 340px; }
 #panel .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
 #panel .places { max-height: 140px; overflow: auto; border: 1px solid var(--line); border-radius: 4px; padding: 4px; }
 #panel .places label { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text); }
+#panel .places input { flex: none; margin: 0; }
 .danger { border-color: #8a3a3a; }
 .note { font-size: 12px; color: var(--muted); margin: 6px 0; }
 #dialog { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
@@ -36,6 +37,7 @@ main.editor { grid-template-columns: minmax(0, 1fr) 340px; }
 #dialog td.n { text-align: right; font-variant-numeric: tabular-nums; }
 #panel label > input, #panel label > select { font-size: 14px; margin-top: 2px; }
 header button, header nav, header label { white-space: nowrap; }
+header { flex-wrap: wrap; row-gap: 6px; }  /* narrow windows: the buttons go to a second row */
 #status { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #dialog input[type=text] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; font: inherit; }
 #hview { display: block; background: #101215; border: 1px solid var(--line); border-radius: 4px; cursor: ns-resize; touch-action: none; margin-top: 4px; }

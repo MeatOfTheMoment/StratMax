@@ -38,6 +38,7 @@ from stratmax.services.analysis import (
 from stratmax.services.core import NotFound
 from stratmax.services.teams import team_profile, timings_of
 from stratmax.settings import ConfigError, load_settings
+from stratmax.storage import catalog
 from stratmax.storage.lock import DatabaseBusy
 
 log = logging.getLogger("stratmax.mcp")
@@ -49,8 +50,16 @@ How to read results:
   "insufficient" and "low" as hints, not conclusions, and say how many rounds a claim rests on.
 - `scope` says which matches were used. By default benchmark matches are excluded; pass scope="all" or
   scope="benchmark:<preset>" only on purpose. Scopes: my_team, opponent, prospect, trial, benchmark.
-- `references` (current division, target division, tier 1) are "missing" until tier presets exist: say so instead of
-  inventing a comparison.
+- `references` (current division, target division, tier 1): benchmark presets exist (list_presets); a result that
+  says "missing" there was not graded, so call compare_to_tier or get_gap_report for grades. When those say a
+  benchmark is missing or thin, say so instead of inventing a comparison.
+- Number scales: names ending in _pct are percent 0-100 (54.5 = 54.5 %); names with share, rate or ratio are
+  fractions 0-1 (0.224 = 22.4 %); grades are 0-100; times are seconds unless the name says tick.
+- Rounds: `round` is StratMax's round as on the scoreboard (what tools take); `cs2_round` is the same round in CS2's
+  demo player and console, which can be one higher.
+- StratMax's stats follow its own definitions (get_glossary, "scoreboard"): assists, damage, utility damage and
+  enemies flashed can differ a little from the in-game or FACEIT scoreboard. That is not an error.
+- A failed money check marks a round whose money StratMax couldn't fully explain; results stay valid.
 - Describe causes as contributing factors with sample sizes, never as proven causes.
 - Call get_glossary (or read stratmax://glossary) for exact definitions; sm_rating is an approximation of HLTV 2.0.
 - Players can be given by any name they used or their steamid; maps as "nuke", "mirage", "de_ancient"...
@@ -122,11 +131,23 @@ def tool_call(fn: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
+def read_tool(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """`tool_call` for read-only tools: the tool's database reads share one connection (D-147)."""
+    inner = tool_call(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with catalog.session():
+            return inner(*args, **kwargs)
+
+    return wrapper
+
+
 # --- matches ---------------------------------------------------------------------------------------------------
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_demos(
     map: MapArg = None,
     scope: ScopeArg = None,
@@ -140,7 +161,7 @@ def list_demos(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_match(match: Annotated[str, Field(description="Match id or its first characters")]) -> dict:
     """One match: teams, players, files, scopes, economy checks and what was stored."""
     d = services.match_detail(app(), match)
@@ -158,9 +179,10 @@ def ingest_demo(
     match_type: MatchTypeArg = None,
 ) -> dict:
     """Store a demo file or archive (.dem, .gz, .zst, .zip, .rar, .7z) without unpacking it first, or every demo in a
-    folder. Takes 20-40 s per map."""
+    folder. Takes 20-40 s per map. The given file is removed once every demo in it is stored (StratMax keeps its own
+    compressed copy)."""
     tags = [ScopeTag(*s.partition(":")[::2]) for s in scopes or []]
-    [rep] = services.ingest_paths(app(), [Path(path)], tags, match_type)
+    [rep] = services.ingest_paths(app(), [Path(path)], tags, match_type, remove_originals=True)
     return rep
 
 
@@ -197,7 +219,7 @@ def tag_match(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_players(
     map: MapArg = None,
     scope: ScopeArg = None,
@@ -218,7 +240,7 @@ def list_players(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_player_stats(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapArg = None,
@@ -234,7 +256,7 @@ def get_player_stats(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_player_profile(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapRequired,
@@ -243,13 +265,14 @@ def get_player_profile(
     match_type: MatchTypeArg = None,
     scope: ScopeArg = None,
 ) -> dict:
-    """A player's habits on a map: setup positions, time per zone, utility usage, first contact and a provisional
-    entry/support tendency."""
+    """A player's habits on a map: setup positions, time per zone, utility usage, first contact, a provisional
+    entry/support tendency and, for roster and watched players, provisional roles per side (entry, second, support,
+    awp, lurker, anchor, rotator) with their evidence and n."""
     return player_profile(app(), player, _query(map, side, round_type, match_type, None, scope))
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_team_profile(
     team: Annotated[str, Field(description="Team name as shown in the demos, or my team for the user's team")],
     map: MapArg = None,
@@ -268,7 +291,7 @@ def get_team_profile(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_timings(
     player_or_team: Annotated[str, Field(description="A player's name/steamid or a team name")],
     map: MapRequired,
@@ -295,7 +318,7 @@ def get_timings(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def compare(
     player_a: Annotated[str, Field(description="First player")],
     player_b: Annotated[str, Field(description="Second player")],
@@ -326,7 +349,7 @@ def _date(value: str | None):
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_roster(on_date: DateArg = None) -> dict:
     """The user's own team: name, region, current and target division, map pool, and the roster on a date
     (status: active, stand-in, benched, former, trial, prospect; role) with its full history."""
@@ -358,7 +381,7 @@ def set_roster_entry(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_my_matches(map: MapArg = None, match_type: MatchTypeArg = None) -> dict:
     """The stored matches the user's team played (recognised by its players, whatever name the demo shows),
     with opponent, score, result and any stand-ins."""
@@ -368,7 +391,7 @@ def list_my_matches(map: MapArg = None, match_type: MatchTypeArg = None) -> dict
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def compare_lineups(
     lineup_a: Annotated[list[str], Field(description="Players that must all be playing, e.g. ['PlayerX']")],
     lineup_b: Annotated[list[str], Field(description="The other group, e.g. ['PlayerY']")],
@@ -385,7 +408,7 @@ def compare_lineups(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_team_habits(
     team: Annotated[str, Field(description="Team name as shown in the demos, or my team for the user's team")],
     map: MapRequired,
@@ -407,7 +430,7 @@ def get_team_habits(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_positioning_report(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapRequired,
@@ -426,7 +449,7 @@ def get_positioning_report(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_zone_performance(
     player_or_team: Annotated[str, Field(description="A player, a team name as shown in the demos, or my team")],
     map: MapRequired,
@@ -434,16 +457,41 @@ def get_zone_performance(
     side: SideArg = None,
     match_type: MatchTypeArg = None,
     scope: ScopeArg = None,
+    match: MatchArg = None,
+    player: Annotated[
+        str | None, Field(description="For a team: only this one of its players (any name they used, or steamid)")
+    ] = None,
+    round: Annotated[
+        int | None, Field(ge=1, description="Only this round (StratMax's round number); give a match too")
+    ] = None,
+    result: Annotated[
+        Literal["won", "lost", "other"] | None, Field(description="List only duels with this result")
+    ] = None,
+    limit: Annotated[int, Field(ge=1, le=100, description="Duels listed per page")] = 25,
+    offset: Annotated[int, Field(ge=0, description="Skip this many listed duels (duels_listed.next_offset)")] = 0,
 ) -> dict:
     """Every duel in one zone with its match, round, start tick, seconds into the round, opponent, result, weapon,
-    distance, health, exposure, trade support, flashes, smoke, fire, speed at the first shot and crosshair angle."""
+    distance, health, exposure, trade support, flashes, smoke, fire, speed at the first shot and crosshair angle.
+    The summary, the factors in lost duels and `by_player` cover all duels that match the filters (match, player,
+    round, side); the duel list is paged: `duels_listed` gives the total and `next_offset` for the next page.
+    Narrow with match/player/round/result rather than reading every page."""
     from stratmax.services.positioning import zone_performance
 
-    return zone_performance(app(), player_or_team, _query(map, side, None, match_type, None, scope), zone)
+    return zone_performance(
+        app(),
+        player_or_team,
+        _query(map, side, None, match_type, match, scope),
+        zone,
+        player=player,
+        round_num=round,
+        result=result,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_movement_grades(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapRequired,
@@ -454,14 +502,15 @@ def get_movement_grades(
     """A player's movement on a map: time to their usual position (vs teammates, round win on time vs late),
     counter-strafing (share of shots at accurate speed, duel results), peek style (jiggle, wide swing, peek, holding
     with win %), jumps at known spots, sound discipline (running near enemies), routes (vs the shortest) and
-    predictability. Grades 0-100 are 'missing' until tier presets exist (Phase 4c); never invent them."""
+    predictability. Movement grades 0-100 are not built yet (they say 'missing'): give the player's own numbers
+    with n, never invent grades; compare_to_tier grades other KPIs."""
     from stratmax.services.movement import movement_report
 
     return movement_report(app(), player, _query(map, side, None, match_type, None, scope))
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_jump_stats(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapRequired,
@@ -478,7 +527,7 @@ def get_jump_stats(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_presets() -> dict:
     """The benchmark presets (tier 1, ESEA divisions by region): how many matches each counts, by map, and which
     one is the user's current division, target division and tier 1 reference."""
@@ -488,7 +537,7 @@ def list_presets() -> dict:
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_preset_status(preset: Annotated[str, Field(description="Preset id, e.g. tier1 or esea-main-na")]) -> dict:
     """One preset: its rules, matches per map (thin or not), teams, and matches left out with the reason."""
     from stratmax.services.benchmarks import preset_status
@@ -496,8 +545,151 @@ def get_preset_status(preset: Annotated[str, Field(description="Preset id, e.g. 
     return preset_status(app(), preset)
 
 
-@mcp.tool(annotations=READ)
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
 @tool_call
+def get_faceit_division(
+    preset: Annotated[str, Field(description="A division preset id, e.g. esea-advanced-na")],
+    season: Annotated[int | None, Field(description="ESEA season number, e.g. 59; omit for the newest found")] = None,
+    team: Annotated[
+        str | None, Field(description="A team of that season (name or FACEIT team id): its matches")
+    ] = None,
+) -> dict:
+    """A division preset on FACEIT (needs the FACEIT key): the seasons found, the season's championships, its teams
+    with W-L, matches played, how many are stored and whether they are want-list targets; with `team`, that team's
+    matches with maps and match room links. FACEIT's scoreboard view only: never mix it into demo numbers."""
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services.faceit_div import division
+
+    try:
+        return division(app(), preset, season=season, team=team)
+    except FaceitError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+@tool_call
+def make_document(
+    title: Annotated[str, Field(description="Document title, e.g. 'Comets BO3 veto sheet'")],
+    content: Annotated[
+        str,
+        Field(description="The document in Markdown: ## headings, paragraphs, - lists, 1. lists, **bold**, tables"),
+    ],
+) -> dict:
+    """Make a PDF for the user from Markdown (a prep sheet, a review, a plan) when they ask for a PDF or document.
+    Saved as a new file in the StratMax folder's exports/ai; never changes or replaces anything. Put the content the
+    user asked for in it (with sample sizes where numbers appear); don't repeat the whole document in the chat."""
+    from stratmax.services.documents import make_document as make
+
+    return make(app(), title, content)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+@tool_call
+def make_replay_clip(
+    match: Annotated[str, Field(description="Match id or its first characters")],
+    round: Annotated[int, Field(ge=1, le=60, description="Round number (1 = first round)")],
+    from_seconds: Annotated[float, Field(description="Start, seconds after freeze end (may be up to -20)", ge=-20)],
+    to_seconds: Annotated[float, Field(description="End, seconds after freeze end; at most 60 s after the start")],
+    players: Annotated[
+        list[str] | None, Field(description="Players to highlight (names as the round shows them); others dimmer")
+    ] = None,
+    level: Annotated[Literal["upper", "lower"] | None, Field(description="Radar level on two-level maps")] = None,
+    size: Annotated[Literal[512, 640, 800], Field(description="Width and height in pixels")] = 512,
+) -> dict:
+    """Make an animated GIF of part of a round from the 2D replay (players, utility, kills, the bomb, the user's
+    drawings), at most 60 seconds, as a new file in the StratMax folder's exports/clips. The Ask page shows it under
+    your answer. To put it in a PDF, add `![caption](clip:FILE)` (FILE as returned) to make_document's content: the
+    PDF shows its first frame. Use it when the user asks to see or clip a moment; keep captions to what the round
+    shows."""
+    from stratmax.services.clips import export_clip
+
+    res = export_clip(
+        app(), match, int(round), 0, 0, level, True, int(size), seconds=(from_seconds, to_seconds), players=players
+    )
+    name = Path(res.pop("file")).name
+    return {"file": name, "embed": f"![caption](clip:{name})", **res}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+@tool_call
+def get_next_match() -> dict:
+    """My team's next FACEIT league matches (what the Overview's Next match card shows; needs the FACEIT key):
+    opponent name and FACEIT team id, competition, round, best of, scheduled time (UTC and this PC's local time),
+    match room link. Use it to prepare for a match, then get_faceit_team for the opponent's FACEIT record and
+    get_team_habits / get_team_profile with the opponent's name for what the stored demos show."""
+    from datetime import datetime
+
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit as FA
+    from stratmax.services import faceit_next as FN
+
+    if not FA.api_key():
+        raise ValueError("no FACEIT key: the user can add one under Settings > Connections")
+    try:
+        res = FN.next_matches(app())
+    except FaceitError as exc:
+        raise ValueError(str(exc)) from exc
+    for m in res["matches"]:
+        ts = m.get("scheduled_ts")
+        if ts:
+            local = datetime.fromtimestamp(ts).astimezone()
+            m["scheduled_local"] = local.strftime("%A %Y-%m-%d %H:%M %Z")
+    return {k: v for k, v in res.items() if k != "pasted"}
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+@tool_call
+def get_faceit_team(
+    team: Annotated[str, Field(description="Team name as FACEIT or the demos show it, e.g. the next opponent")],
+    faceit_team_id: Annotated[
+        str | None, Field(description="FACEIT team id (from get_next_match); faster and exact")
+    ] = None,
+) -> dict:
+    """FACEIT's scoreboard view of one team (what The Ops shows; needs the FACEIT key): roster with level and Elo,
+    recent league results with maps, map record (recent and lifetime). Scoreboard only, no pick/ban order: never mix
+    it into demo numbers."""
+    from stratmax.faceit.client import FaceitError
+    from stratmax.services import faceit as FA
+    from stratmax.services import faceit_scout as FS
+
+    if not FA.api_key():
+        raise ValueError("no FACEIT key: the user can add one under Settings > Connections")
+    try:
+        return FS.team_scout(app(), team.strip()[:100], team_id=(faceit_team_id or "").strip()[:40] or None)
+    except FaceitError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=True))
+@tool_call
+def get_match_prep(
+    opponent: Annotated[str, Field(description="The opponent's team name, e.g. from get_next_match")],
+    best_of: Annotated[str, Field(description="bo1 or bo3")] = "bo3",
+    first: Annotated[str, Field(description="Who bans first: 'us' or 'them'")] = "us",
+    steps: Annotated[
+        list[str] | None,
+        Field(description="Maps already chosen, step by step (their real bans); empty strings take the suggestion"),
+    ] = None,
+    faceit_team_id: Annotated[str | None, Field(description="FACEIT team id (from get_next_match)")] = None,
+) -> dict:
+    """Match prep (what The Ops > Prep shows): both map pools side by side (our stored demos, today's lineup when it
+    has enough rounds; the opponent's stored demos; their FACEIT map records, scoreboard only) and a Bo1/Bo3 veto
+    walkthrough with our suggested bans and picks, each with its reasons and n. FACEIT gives no ban order: their steps
+    are hints from their map records only (marked assumed), never predictions. Pass `steps` to follow a real veto."""
+    from stratmax.services import matchprep as MP
+
+    return MP.match_prep(
+        app(),
+        opponent,
+        best_of=best_of,
+        first=first,
+        steps=[x or None for x in (steps or [])][:12],
+        faceit_team_id=faceit_team_id,
+    )
+
+
+@mcp.tool(annotations=READ)
+@read_tool
 def compare_to_tier(
     player_or_team: Annotated[str, Field(description="A player, a team name as shown in the demos, or my team")],
     map: MapArg = None,
@@ -516,7 +708,7 @@ def compare_to_tier(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_gap_report(
     player_or_team: Annotated[str, Field(description="A player, a team name, or my team")],
     map: MapArg = None,
@@ -532,7 +724,81 @@ def get_gap_report(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
+def get_match_report(match: Annotated[str, Field(description="A stored match (id or its first characters)")]) -> dict:
+    """One match's report: score flow by round (side, result, both buys and equipment, opening duel, how it ended),
+    swing rounds with why (pistols and what followed, upsets on equipment, streak breaks, match point), each player's
+    line for both teams, buys and economy (win % by buy type, our failed buys), the flagged moments with replay links
+    and the strat board plays recognised. For a PDF, pass its contents to make_document."""
+    from stratmax.services.matchreport import match_report
+
+    return match_report(app(), match)
+
+
+@mcp.tool(annotations=READ)
+@read_tool
+def find_their_plays(
+    team: Annotated[str, Field(description="My team, or a team with scouting on (as named by StratMax)")],
+    map: Annotated[str, Field(description="Map, e.g. nuke, mirage, ancient")],
+    side: Annotated[Literal["T", "CT"], Field(description="T (executes, defaults) or CT (setups)")] = "T",
+    buy: Annotated[
+        Literal["full", "all"], Field(description="full = only rounds the team bought fully (default); all")
+    ] = "full",
+) -> dict:
+    """A team's recurring plays on one map and side: its rounds grouped by where the five players stand at set times,
+    where their smokes and fires land and the bomb site (T rounds grouped per planted site). Each group: rounds, win %,
+    confidence, where the typical round's players stand (zones), utility, site and plant time, example rounds with
+    replay links; `other_by_site` sums up the rounds in no group. Only for my team and scouted teams. A group is a
+    recurring pattern with a count, not proof of a plan; to keep one, use
+    create_play_from_round on its typical round."""
+    from stratmax.services.tactics import their_plays
+
+    res = their_plays(app(), team, map, side, buy)
+    return {**res, "plays": [{k: v for k, v in p.items() if k not in ("mini", "all_rounds")} for p in res["plays"]]}
+
+
+@mcp.tool(annotations=READ)
+@read_tool
+def get_leaderboard(
+    stat: Annotated[
+        Literal[
+            "sm_rating",
+            "kpr",
+            "dpr",
+            "adr",
+            "kast_pct",
+            "headshot_pct",
+            "opening_win_pct",
+            "trade_kills_per_round",
+            "deaths_traded_pct",
+            "utility_damage_per_round",
+            "flash_assists_per_round",
+            "enemies_flashed_per_round",
+            "duel_win_pct",
+            "accurate_shot_pct",
+        ]
+        | None,
+        Field(description="One stat for the whole board; omit for your players' places on every stat"),
+    ] = None,
+    preset: Annotated[
+        str | None, Field(description="Benchmark preset, e.g. esea-main-na, tier1 (default: target division)")
+    ] = None,
+    map: MapArg = None,
+    side: SideArg = None,
+    min_rounds: Annotated[
+        int | None, Field(description="Rank only players with at least this many rounds (default from config)", ge=1)
+    ] = None,
+) -> dict:
+    """Leaderboard: my active players (on their own matches) ranked among every player of a benchmark preset's demos
+    (e.g. ESEA Main, ESEA Advanced, tier 1) on one stat: rank of N, value, n and confidence, the top and bottom of the
+    field and the median. Players under the minimum rounds are not ranked. Without a stat: my players' rank on each."""
+    from stratmax.services.benchmarks import leaderboard
+
+    return leaderboard(app(), stat, preset, _query(map, side), min_rounds)
+
+
+@mcp.tool(annotations=READ)
+@read_tool
 def get_mistake_log(
     player: Annotated[str | None, Field(description="A player, or my team; omit for everyone")] = None,
     map: MapArg = None,
@@ -552,7 +818,7 @@ def get_mistake_log(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_want_list(
     preset: Annotated[str | None, Field(description="Preset id, e.g. tier1 (omit for all)")] = None,
 ) -> dict:
@@ -634,7 +900,7 @@ def add_team_note(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_team_notes(
     player: Annotated[str | None, Field(description="Only this player's notes (omit for all)")] = None,
     category: Annotated[NoteCategory | None, Field(description="Only this category")] = None,
@@ -706,7 +972,7 @@ def remove_prospect(player: Annotated[str, Field(description="Watched player's n
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_prospects() -> dict:
     """The user's watchlist: role and slot considered, and the stored matches each player appears in (with the user's
     team, against it, in benchmark demos, elsewhere) with rounds and confidence."""
@@ -719,7 +985,7 @@ ReplacingArg = Annotated[str | None, Field(description="Current player the prosp
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_fit_report(
     player: Annotated[str, Field(description="Watched player's name or steamid")],
     replacing: ReplacingArg = None,
@@ -734,7 +1000,7 @@ def get_fit_report(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_trial_report(
     player: Annotated[str, Field(description="Watched player's name or steamid")],
     replacing: ReplacingArg = None,
@@ -765,7 +1031,7 @@ def evaluate_player(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_shared_history(
     player: Annotated[str, Field(description="Prospect's name or steamid")], map: MapArg = None
 ) -> dict:
@@ -777,7 +1043,7 @@ def get_shared_history(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_pressure_report(
     player: Annotated[str, Field(description="A player's name or steamid, or 'my team' for every active player")],
     map: MapArg = None,
@@ -794,7 +1060,7 @@ def get_pressure_report(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_vision_check(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapRequired,
@@ -820,7 +1086,7 @@ RoundArg = Annotated[int, Field(ge=1, le=60, description="Round number (1 = firs
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_round_timeline(
     match: Annotated[str, Field(description="Match id or its first characters")], round: RoundArg
 ) -> dict:
@@ -832,7 +1098,7 @@ def get_round_timeline(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_round_snapshot(
     match: Annotated[str, Field(description="Match id or its first characters")],
     round: RoundArg,
@@ -852,7 +1118,7 @@ MistakeType = Literal["missed_jump", "peek_without_trade", "shot_while_moving", 
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_round_drawings(
     match: Annotated[str, Field(description="Match id or its first characters")],
     round: RoundArg,
@@ -866,7 +1132,7 @@ def get_round_drawings(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_playlists() -> dict:
     """Saved playlists of rounds and moments for team review sessions: name, how many items, who made it (the user or
     the AI) and the filters it was made from."""
@@ -876,7 +1142,7 @@ def list_playlists() -> dict:
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_playlist(name: Annotated[str, Field(description="Playlist name (or its number)")]) -> dict:
     """One playlist's items in play order: match, round, time window (seconds after freeze end), comment and whether
     the round has drawings. The user plays it on the review page (stratmax review serve)."""
@@ -967,7 +1233,7 @@ def add_to_playlist(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_plays(map: MapArg = None, side: SideArg = None) -> dict:
     """The user's playbook: known setups and plays per map and side (slots, grenades, target site). Private plays are
     never shown."""
@@ -977,7 +1243,7 @@ def list_plays(map: MapArg = None, side: SideArg = None) -> dict:
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_play(
     play: Annotated[str, Field(description="Play name or id")],
     map: MapArg = None,
@@ -994,7 +1260,7 @@ def get_play(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def recognise_plays(
     team: Annotated[str, Field(description="my team, or a team name as in the demo")],
     map: MapRequired,
@@ -1010,7 +1276,7 @@ def recognise_plays(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_play_report(
     play: Annotated[str, Field(description="Play name or id")],
     team: Annotated[str | None, Field(description="Whose rounds (default: the play's team)")] = None,
@@ -1047,7 +1313,7 @@ def create_play_from_round(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def list_zones(map: MapRequired) -> dict:
     """The named zones of a map (ids and names), to use in get_timings or to read profiles."""
     from stratmax.maps.zones import load_zone_map
@@ -1067,7 +1333,7 @@ def list_zones(map: MapRequired) -> dict:
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_economy_report(
     team: Annotated[str, Field(description="Team name as shown in the demos, or my team for the user's team")],
     map: MapArg = None,
@@ -1084,7 +1350,7 @@ def get_economy_report(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_buy_effectiveness(
     player: Annotated[str, Field(description="Any name the player used, or their steamid")],
     map: MapArg = None,
@@ -1102,7 +1368,7 @@ def get_buy_effectiveness(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def evaluate_buy_decision(
     team: Annotated[str, Field(description="Team name as shown in the demos, or my team for the user's team")],
     money_per_player: Annotated[int, Field(description="Average money per player at the start of the round", ge=0)],
@@ -1125,7 +1391,7 @@ def evaluate_buy_decision(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_team_economy_habits(
     team: Annotated[str, Field(description="Team name as shown in the demos, or my team for the user's team")],
     map: MapArg = None,
@@ -1142,7 +1408,7 @@ def get_team_economy_habits(
 
 
 @mcp.tool(annotations=READ)
-@tool_call
+@read_tool
 def get_glossary(
     term: Annotated[str | None, Field(description="A word to look up, e.g. kast; omit for all")] = None,
 ) -> dict:

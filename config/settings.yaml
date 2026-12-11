@@ -7,8 +7,8 @@
 data_dir: data
 
 inbox:
-  # Folders StratMax watches for new demos and archives. Files are copied into data\ before parsing;
-  # the originals here are left alone unless after_ingest is "delete".
+  # Folders StratMax watches for new demos and archives. Files are copied into data\ before parsing; once every
+  # demo in a file is stored, the original is removed (StratMax keeps its own compressed copy; D-128).
   paths:
     - ~/Downloads/cs2-demos
   # How often `stratmax watch` looks for new files (seconds).
@@ -16,8 +16,6 @@ inbox:
   # A file is only taken once its size and modification time have not changed for this many seconds,
   # so half-finished downloads are never read.
   stable_seconds: 5
-  # keep = leave the inbox file where it is after a successful ingest; delete = remove it.
-  after_ingest: keep
   # Scopes and match type given to demos that arrive through the inbox (change them later with
   # `stratmax scope add` / `stratmax match-type set`). Scopes: my_team, opponent, prospect, trial, benchmark.
   # Match types: official, scrim, pug, practice, trial, unknown.
@@ -56,6 +54,9 @@ ingest:
   input_history_window_seconds: 1.0
   # Share of ticks with input data from which a player-round counts as having good input coverage.
   input_coverage_good: 0.8
+  # A demo is read in this many processes at once (D-147): with 4 an import takes about half as long, but needs
+  # more memory at its peak (measured on a 550 MB demo: 8.5 GB instead of 6.5 GB). 1 = one pass after another.
+  parse_workers: 4
 
 # DEBUG, INFO, WARNING or ERROR. Logs go to data\logs\ and never contain secrets or team-note text.
 cs2:
@@ -71,5 +72,11 @@ updates:
   # of this repository whether a newer version exists, and shows a banner; nothing installs without your OK.
   repo: "MeatOfTheMoment/StratMax"        # "owner/name" of the public StratMax repository; empty = no checks
   check: true     # false = never check
+
+connections:
+  # The app's My Team and The Ops pages show Steam avatars and names: with STEAM_WEB_API_KEY in .env from Steam's
+  # Web API, without one from Steam's public profile page feed. Only Steam ids go to Steam; nothing else.
+  steam_profiles: true   # false = never contact Steam (initials instead of avatars)
+  profile_days: 7        # how long a fetched profile and avatar are kept before they are fetched again
 
 log_level: INFO

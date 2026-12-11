@@ -24,6 +24,10 @@ def _match_inputs(app: App, mid: str) -> dict[str, Any]:
     tables = {}
     for t in ("kills", "bomb"):
         tables[t] = pl.read_parquet(app.layout.root / arts[t]) if t in arts else pl.DataFrame()
+    if tables["kills"].height:  # FACEIT's removals after the match are not deaths (D-152)
+        from stratmax.analytics.stats import mark_match_end_deaths
+
+        tables["kills"] = mark_match_end_deaths(tables["kills"], rounds)
     return {
         "played_at": m[0],
         "max_rounds": int(m[1] or 24),
@@ -306,7 +310,7 @@ def buy_decisions(app: App, team: str = "my team", q=None) -> dict[str, Any]:
         "decisions": D.summarize(dec, level, min_n),
         "failed_buys": {
             "rounds": failed.height,
-            "by_kind": dict(failed.group_by("kind").len().rows()) if failed.height else {},
+            "by_kind": dict(failed.group_by("kind").len().sort("kind").rows()) if failed.height else {},
             "list": failed.sort("match_id", "round_num").to_dicts(),
         },
         "after_plant_CT": after_plant or {"missing": "no CT rounds with a plant in these matches"},
@@ -493,7 +497,12 @@ def economy_report(app: App, team: str = "my team", q=None) -> dict[str, Any]:
         "decisions": full["decisions"],
         "failed_buys": {k: v for k, v in full["failed_buys"].items() if k != "list"},
         "after_plant_CT": full["after_plant_CT"],
-        "money_checks": {"checks": chk[0], "passed": chk[1], "what": "every money change checked against the rules"},
+        "money_checks": {
+            "checks": chk[0],
+            "passed": chk[1],
+            "what": "every money change checked against the rules; a failed check is a round whose money couldn't be "
+            "fully explained (e.g. a reconnect), and the results stay valid",
+        },
     }
     used = fr.matches.filter(pl.col("match_id").is_in(ids))
     return a.envelope(q, used, er.height, body, full["notes"])
@@ -561,9 +570,23 @@ def evaluate_buy_decision(
         "this_team": block(mine),
         "all_teams_in_scope": block(dec_all),
     }
+    # say what a null means rather than leave it unexplained (D-151)
+    not_given = []
+    if loss_level is None:
+        not_given.append("loss_level: similar rounds use any loss-bonus level; pass loss_level (1-5) to narrow them")
+    if state is None:
+        not_given.append("score: similar rounds use any score; pass score (ahead, behind or close) to narrow them")
+    if not_given:
+        body["situation"]["not_given"] = not_given
+    if lb is None:
+        body["next_round_money"]["missing"] = (
+            "save_and_lose and force_and_lose need the loss-bonus level: pass loss_level (1-5)"
+        )
     notes = [
         "similar = same decision type, money within $1,000, the same loss-bonus level, and the same score state when "
         "that still leaves rounds",
         "past results are observations with sample sizes, not a recommendation",
+        "in examples, next_* fields are null when there was no next round in the same half (the half or the match "
+        "ended); alt_next_money_if_won is null after a buy (the other choice, saving, is modelled as a likely loss)",
     ]
     return a.envelope(q, fr.matches, int(body["all_teams_in_scope"]["similar_rounds"]), body, notes, kind="events")

@@ -113,6 +113,30 @@ def clutches(player_rounds: pl.DataFrame, kills: pl.DataFrame, rounds: pl.DataFr
     )
 
 
+def mark_match_end_deaths(kills: pl.DataFrame, rounds: pl.DataFrame) -> pl.DataFrame:
+    """Mark as `server_slay` the "world" self-deaths after the end of the match's last round (D-152).
+
+    FACEIT removes the players through the world when the match is over, a few at a time, so the D-034 rule (4 or
+    more on one tick) misses most of them. A "world" death with no other attacker after the last counted round's
+    end_tick is such a removal: it is not a death. The rows stay (the replay and round timeline show them); only
+    the counts leave them out. Works on one match or many (per match_id when both frames have one).
+    """
+    if kills.height == 0 or rounds.height == 0 or "end_tick" not in rounds.columns:
+        return kills
+    by = ["match_id"] if "match_id" in kills.columns and "match_id" in rounds.columns else []
+    if by:
+        last = rounds.group_by(by).agg(_last_end=pl.col("end_tick").max())
+        k = kills.join(last, on=by, how="left")
+    else:
+        k = kills.with_columns(_last_end=pl.lit(rounds["end_tick"].max()))
+    world_self = (pl.col("weapon") == "world") & (
+        pl.col("attacker_steamid").is_null() | (pl.col("attacker_steamid") == pl.col("victim_steamid"))
+    )
+    end = (world_self & (pl.col("tick") > pl.col("_last_end"))).fill_null(False)
+    slay = pl.col("server_slay").fill_null(False) if "server_slay" in k.columns else pl.lit(False)
+    return k.with_columns(server_slay=slay | end).drop("_last_end")
+
+
 def without_server_slays(kills: pl.DataFrame) -> pl.DataFrame:
     """Drop deaths marked at ingest as the server removing players (backup restore, match end; D-034)."""
     if "server_slay" in kills.columns:
